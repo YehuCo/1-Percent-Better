@@ -5,6 +5,8 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, sendS
 import { doc, collection, getDoc, setDoc, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, waitForPendingWrites } from "firebase/firestore";
 import { auth, fs } from "./firebase.js";
 import { setRulesState, todayStr, ymd, addDays, blockStart, key3, MAX_GROUP } from "./rules.js";
+import { mergeDay, mergeMap, same } from "./merge.js";
+import { loadSaved, writeSaved, clearSaved } from "./saved.js";
 
 /* ================= state =================
    Everything below is under groups/<gid>/ in Firestore. Proofs and private text are stored
@@ -57,33 +59,86 @@ async function finishLink(email, link = location.href){
 }
 async function logOut(){
   // Signing out clears this phone's copy, so anything checked off offline has to reach the server first.
+  const limit = Date.now() + 5000;
+  while (Object.keys(held).length && Date.now() < limit) await new Promise(r => setTimeout(r, 100));
+  if (Object.keys(held).length) throw {code: "opb/unsent"};
   await Promise.race([waitForPendingWrites(fs), new Promise((_, no) => setTimeout(() => no({code: "opb/unsent"}), 5000))]);
+  leaving = true; clearTimeout(saveTimer);
   await signOut(auth);
   stopAll();
   // Don't leave the group's data on a shared phone.
+  ls.set(HELD_KEY, ""); await saving; await clearSaved();
   try { await terminate(fs); await clearIndexedDbPersistence(fs); } catch {}
   location.replace("/");
 }
 
 /* ================= loading ================= */
 let account = null, profile, gid, groupOpen = false;   // profile and gid: undefined = still loading, null = none yet
-let subs = [];
-let raw = {days:{}, priv:{}, proofs:{}};
+let subs = [], watching = null;      // watching: the group we have live updates for
+const noRaw = () => ({days:{}, priv:{}, proofs:{}, own:{}});      // what the server last said; own: your votes, passes and payments
+let raw = noRaw();
 const gdoc = (...p) => doc(fs, "groups", gid, ...p);
 const gcol = (...p) => collection(fs, "groups", gid, ...p);
 
 function stopAll(){
-  subs.forEach(u => u()); subs = [];
+  subs.forEach(u => u()); subs = []; watching = null;
   account = null; profile = gid = undefined; groupOpen = false; isOwner = false; inviteCode = "";
-  raw = {days:{}, priv:{}, proofs:{}};
+  raw = noRaw(); synced = false; held = {};
   real = blank();
   if (mode !== "demo") { S = real; mode = "loading"; setRulesState(S); }
 }
+
+/* ---------- opening from the phone ----------
+   The app opens from the copy it saved last time, then signs in and catches up in the background.
+   Anything you change before it has caught up is held, combined with what arrives, and then saved.
+   Held changes are also written to the phone, in case the app is closed first. */
+const HELD_KEY = "opb.held", OWN = ["votes", "passes", "paid"];
+let synced = false, held = {}, saveTimer = 0, saving = Promise.resolve(), leaving = false;
+
+const keepHeld = () => ls.set(HELD_KEY, Object.keys(held).length ? JSON.stringify({uid: real.me, gid, held}) : "");
+function readHeld(){ try { const h = JSON.parse(ls.get(HELD_KEY)); if (h.uid === real.me && h.gid === gid) held = h.held; } catch {} }
+function hold(key, base, mine){ held[key] = {base: held[key] ? held[key].base : clone(base ?? null), mine: clone(mine)}; keepHeld(); }
+// The server's version of something, with any held change of yours on top.
+function withHeld(key, theirs, merge){
+  const h = held[key]; if (!h) return theirs;
+  const mine = merge(h.base ?? undefined, h.mine, theirs); held[key] = {base: clone(theirs ?? null), mine: clone(mine)}; keepHeld();
+  return mine;
+}
+function release(){
+  if (synced) return; synced = true;
+  const going = held; held = {}; const sends = [];
+  for (const [key, {base, mine}] of Object.entries(going)) {
+    if (same(base ?? undefined, mine)) continue;
+    sends.push(key.startsWith("day:") ? sendDay(key.slice(4), mine) : sendOwn(key, mine));
+  }
+  // Firestore keeps its own copy of unsent changes within moments, so ours can go then.
+  Promise.race([Promise.all(sends), new Promise(r => setTimeout(r, 1500))]).then(() => { if (!Object.keys(held).length) ls.set(HELD_KEY, ""); });
+}
+
+function saveCopy(){
+  clearTimeout(saveTimer);
+  if (leaving || phase !== "ready" || !account) return;
+  const {settings, members, votes, passes, paid, names} = real;
+  saving = writeSaved(clone({v: 1, uid: real.me, email: account.email, gid, profile, isOwner, inviteCode, raw, real: {settings, members, votes, passes, paid, names}}));
+}
+const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveCopy, 1500); };
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveCopy(); });
+
+async function openSaved(){
+  const c = await loadSaved(); if (!c || c.v !== 1 || !c.gid || !c.profile || !c.real.members[c.uid] || !c.real.settings) return;
+  account = {uid: c.uid, email: c.email}; profile = c.profile; gid = c.gid; isOwner = c.isOwner; inviteCode = c.inviteCode; raw = c.raw;
+  Object.assign(real, c.real, {me: c.uid, logs: {}});
+  readHeld(); groupOpen = true;
+  for (const id of new Set([c.uid, ...Object.keys(raw.days)])) rebuild(id);
+  for (const k of OWN) if (held[k]) real[k][c.uid] = withHeld(k, raw.own[k], mergeMap);
+  settle();
+}
+
 function settle(){
   const next = !account ? "signedout" : profile === undefined || gid === undefined ? "loading" : !profile ? "name" : !gid ? "nogroup" : groupOpen ? "ready" : "loading";
   phase = next;
   if (mode !== "demo") mode = phase === "ready" ? "cloud" : "loading";
-  ui.changed();
+  ui.changed(); if (phase === "ready") saveSoon();
 }
 function onErr(e){ console.error(e); ui.toast("Lost connection to the group. Reload to reconnect."); }
 
@@ -96,8 +151,10 @@ async function initStore(){
     catch (e) { console.error(e); history.replaceState(null, "", "/"); ui.toast("That sign-in link has expired or was already used. Send a new one."); }
     fromLink = false;
   }
+  if (!fromLink) await openSaved();
   onAuthStateChanged(auth, user => {
-    stopAll();
+    const again = user && account && user.uid === account.uid && !subs.length;      // already open from the saved copy
+    if (!again) { stopAll(); if (!leaving) clearSaved(); }
     // Opened the email link in a different browser than the one that asked for it.
     if (!user && fromLink && isSignInWithEmailLink(auth, location.href)) { phase = "confirm"; ui.changed(); return; }
     account = user;
@@ -108,7 +165,7 @@ async function initStore(){
 }
 
 function watchAccount(uid){
-  real.me = uid; real.logs[uid] = {};
+  real.me = uid; real.logs[uid] ||= {};
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   // A missing doc only means "none yet" when the server says so, not when the phone's copy is empty.
   const opts = {includeMetadataChanges: true};
@@ -120,33 +177,26 @@ function watchAccount(uid){
     const g = d.data()?.gid;
     if (!g && d.metadata.fromCache) return;
     if (d.data()?.tz !== tz && !d.metadata.fromCache && !d.metadata.hasPendingWrites) setDoc(d.ref, {tz}, {merge: true}).catch(() => {});
-    if (!g) gid = null; else if (g !== gid) { gid = g; watchGroup(uid); }
+    if (!g) gid = null; else if (g !== watching) { if (g !== gid) { raw = noRaw(); groupOpen = false; } gid = watching = g; watchGroup(uid); }
     settle();
   }, onErr));
 }
 
-/* Opens the group once everything of yours has loaded. Saving writes a whole day (or your whole
-   list of votes) at a time, so opening before that could overwrite what's already there. */
+/* Follows the group live. With nothing saved on the phone, the app opens once all of it has loaded. */
 function watchGroup(uid){
-  const waiting = {loaded: new Set(), synced: new Set()};
-  let late = false;
-  const tryOpen = () => {
-    if (groupOpen) return;
-    if (waiting.synced.size && !late) return;
-    if (waiting.loaded.size || !real.members[uid] || !real.settings) return;
-    groupOpen = true; settle();
-  };
+  readHeld();
+  const fromSaved = groupOpen, waiting = new Set(), behind = new Set([`days:${uid}`, "private", ...OWN]);      // behind: yours that the server hasn't confirmed yet
   const watch = (name, ref, apply) => {
-    waiting.loaded.add(name); waiting.synced.add(name);
+    waiting.add(name); let confirmed = false;
     subs.push(onSnapshot(ref, {includeMetadataChanges: true}, snap => {
-      apply(snap);
-      waiting.loaded.delete(name); if (!snap.metadata.fromCache) waiting.synced.delete(name);
-      tryOpen(); if (groupOpen) ui.changed();
+      confirmed ||= !snap.metadata.fromCache;
+      if (fromSaved && !confirmed) return;      // our saved copy is at least as new as Firestore's, so wait for the server
+      apply(snap); waiting.delete(name);
+      if (!snap.metadata.fromCache && behind.delete(name) && !behind.size) release();
+      if (!groupOpen && !waiting.size && real.members[uid] && real.settings) { groupOpen = true; settle(); }
+      else if (groupOpen) { ui.changed(); saveSoon(); }
     }, onErr));
   };
-  // With no connection, fall back to what this phone already has.
-  const timer = setTimeout(() => { late = true; tryOpen(); }, navigator.onLine ? 5000 : 300);
-  subs.push(() => clearTimeout(timer));
 
   const perDay = (bucket, id) => snap => { raw[bucket][id] = {}; snap.docs.forEach(d => raw[bucket][id][d.id] = d.data()); rebuild(id); };
   const seen = new Set();
@@ -159,17 +209,26 @@ function watchGroup(uid){
   watch("private", gcol("logs", uid, "private"), perDay("priv", uid));
   watch("members", gcol("members"), snap => { real.members = {}; snap.docs.forEach(d => real.members[d.id] = d.data()); Object.keys(real.members).forEach(watchPerson); });
   watch("proofs", gcol("proofs"), snap => { raw.proofs = {}; snap.docs.forEach(d => raw.proofs[d.id] = d.data()); Object.keys(raw.days).forEach(rebuild); });
-  for (const k of ["votes", "passes", "paid"]) watch(k, gcol(k), snap => { real[k] = {}; snap.docs.forEach(d => real[k][d.id] = clone(d.data())); });
+  for (const k of OWN) watch(k, gcol(k), snap => {
+    real[k] = {}; snap.docs.forEach(d => real[k][d.id] = clone(d.data()));
+    raw.own[k] = clone(real[k][uid] || {}); if (held[k]) real[k][uid] = clone(withHeld(k, raw.own[k], mergeMap));
+  });
   watch("settings", gdoc("settings", "current"), d => { real.settings = d.exists() ? clone(d.data()) : null; });
   watch("group", gdoc(), d => { isOwner = d.data()?.ownerId === uid; inviteCode = d.data()?.inviteCode || ""; });
 }
+// A day as the server has it, with your private text put back in. Proof is added separately.
+function serverDay(id, date){
+  const d = raw.days[id]?.[date]; if (!d || !Array.isArray(d.entries)) return undefined;
+  const mine = raw.priv[id]?.[date]?.entries || {};
+  return clone({...d, entries: d.entries.map(e => ({...e, ...(mine[e.id] || {})}))});
+}
 function rebuild(id){
-  const out = {};
-  for (const [date, d] of Object.entries(raw.days[id] || {})) {
-    if (!Array.isArray(d.entries)) continue;
-    const mine = raw.priv[id]?.[date]?.entries || {};
+  const out = {}, heldDays = id === real.me ? Object.keys(held).filter(k => k.startsWith("day:")).map(k => k.slice(4)) : [];
+  for (const date of new Set([...Object.keys(raw.days[id] || {}), ...heldDays])) {
+    let d = serverDay(id, date); if (heldDays.includes(date)) d = withHeld(`day:${date}`, d, mergeDay);
+    if (!d || !d.entries.length) continue;
     out[date] = clone(d);
-    out[date].entries = out[date].entries.map(e => { const proof = raw.proofs[id]?.[key3(id, date, e.id)]; return clone({...e, ...(mine[e.id] || {}), ...(proof ? {proof} : {})}); });
+    for (const e of out[date].entries) { const proof = raw.proofs[id]?.[key3(id, date, e.id)]; if (proof) e.proof = clone(proof); }
   }
   real.logs[id] = out;
 }
@@ -179,14 +238,18 @@ const myLogs = () => (S.logs[S.me] ||= {});
 const myVotes = () => (S.votes[S.me] ||= {});
 const PRIVATE_FIELDS = ["summary", "other", "detail", "minutes", "photo"];
 
-async function persistDay(date){
-  if (mode !== "cloud") return true;
-  const d = myLogs()[date]; const b = writeBatch(fs);
-  const dayRef = gdoc("logs", S.me, "days", date), privRef = gdoc("logs", S.me, "private", date);
-  if (!d || !d.entries.length) { b.delete(dayRef); b.delete(privRef); }
+function persistDay(date){
+  if (mode !== "cloud") return Promise.resolve(true);
+  const d = myLogs()[date], day = clone({...(d || {date}), entries: (d?.entries || []).map(({proof, ...e}) => e)});
+  if (!synced) { hold(`day:${date}`, serverDay(S.me, date), day); return Promise.resolve(true); }
+  return sendDay(date, day);
+}
+function sendDay(date, d){
+  const b = writeBatch(fs), dayRef = gdoc("logs", real.me, "days", date), privRef = gdoc("logs", real.me, "private", date);
+  if (!d.entries.length) { b.delete(dayRef); b.delete(privRef); }
   else {
     const hidden = {};
-    const entries = d.entries.map(({proof, ...e}) => {
+    const entries = d.entries.map(e => {
       if (!e.priv) return e;
       const pub = {...e}; hidden[e.id] = {};
       for (const f of PRIVATE_FIELDS) if (f in pub) { hidden[e.id][f] = pub[f]; delete pub[f]; }
@@ -202,10 +265,16 @@ async function saveProof(date, entry, proof){
   if (mode !== "cloud") return true;
   return guard(setDoc(gdoc("proofs", S.me), {[key3(S.me, date, entry.id)]: clone(proof)}, {merge: true}), "your proof");
 }
-const writeOwn = (coll, data, what) => mode === "cloud" ? guard(setDoc(gdoc(coll, S.me), clone(data)), what) : Promise.resolve(true);
-const saveVotes = () => writeOwn("votes", myVotes(), "that");
-const savePasses = () => writeOwn("passes", S.passes[S.me] || {}, "your pass request");
-const savePaid = () => writeOwn("paid", S.paid[S.me] || {}, "that payment");
+const LABEL = {votes: "that", passes: "your pass request", paid: "that payment"};
+const sendOwn = (coll, data) => guard(setDoc(gdoc(coll, real.me), clone(data)), LABEL[coll]);
+function writeOwn(coll, data){
+  if (mode !== "cloud") return Promise.resolve(true);
+  if (!synced) { hold(coll, raw.own[coll] || {}, data); return Promise.resolve(true); }
+  return sendOwn(coll, data);
+}
+const saveVotes = () => writeOwn("votes", myVotes());
+const savePasses = () => writeOwn("passes", S.passes[S.me] || {});
+const savePaid = () => writeOwn("paid", S.paid[S.me] || {});
 
 // Photos work in the example group only, until photo storage is set up.
 async function uploadPhoto(file){ return file && mode === "demo" ? {id: "demo", url: URL.createObjectURL(file)} : null; }

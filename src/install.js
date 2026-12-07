@@ -50,6 +50,15 @@ export async function openInstall(){
 export function initInstall(onChange){
   changed = onChange;
   $("installClose").onclick = () => $("installSheet").close();
-  $("installSheet").addEventListener("click", e => { if (e.target === $("installSheet")) $("installSheet").close(); });
-  if (import.meta.env.PROD && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(e => console.warn("Offline support is off:", e));
+  if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+  // Coming back to the app: switch to a newer version if one has been saved, then look for another.
+  // Never while you're in the middle of something.
+  const running = [...document.querySelectorAll('script[type="module"][src], link[rel="stylesheet"]')].map(el => new URL(el.src || el.href).pathname);
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden) return;
+    const html = await caches.match("/").then(r => r?.text()).catch(() => "");
+    if (html && running.some(f => !html.includes(f)) && !document.querySelector("dialog[open]") && !document.activeElement?.matches("input,textarea,select")) { location.reload(); return; }
+    navigator.serviceWorker.controller?.postMessage("check");
+  });
+  navigator.serviceWorker.register("/sw.js").catch(e => console.warn("Offline support is off:", e));
 }
