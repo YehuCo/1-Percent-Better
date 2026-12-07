@@ -3,6 +3,7 @@
 import { MAX_GROUP, blockStart, addDays, costFor, costText, fmtShort, setRulesState } from "./rules.js";
 import { S, phase, googleSignIn, sendLink, finishLink, logOut, savedCode, accountEmail, saveName, suggestedName, createGroup, findInvite, joinGroup } from "./store.js";
 
+import { slideIn } from "./motion.js";
 import { isInstalled, installFirst, skipInstall, installState, sharesSignIn, stepsHTML, openInstall } from "./install.js";
 
 const $ = id => document.getElementById(id);
@@ -103,7 +104,7 @@ function wire(){
 }
 const screen = () => phase === "signedout" && installFirst() ? "install" : phase;
 const step = () => screen() === "install" ? `install:${installState()}` : phase;
-function draw(){ shown = step(); $("gate").innerHTML = SCREENS[screen()](); wire(); scrollTo(0, 0); }
+function draw(){ const was = shown; shown = step(); $("gate").innerHTML = SCREENS[screen()](); wire(); scrollTo(0, 0); slideIn($("gate"), was && was !== "loading" ? 1 : 0); }
 
 // Only redraws when the step changes, so nothing you're typing is lost.
 export function renderGate(d){

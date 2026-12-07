@@ -153,11 +153,11 @@ section+section{margin-top:22px}
 .story-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--muted)}
 
 /* tab bar */
-.tabs{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:8px max(16px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));z-index:20}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:8px max(16px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));z-index:20}
 .tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
 .tabs button{background:none;border:0;border-radius:10px;padding:7px 2px;font-weight:700;font-size:11.5px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px}
 .tabs button svg{width:20px;height:20px}
-.tabs button[aria-selected="true"]{color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.tabs button[aria-current]{color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,transparent)}
 
 /* sheet */
 dialog{border:0;padding:0;background:transparent;max-width:100vw;max-height:100dvh;width:100%;margin:0;inset:auto 0 0 0}
@@ -392,10 +392,6 @@ button,label,summary,select{touch-action:manipulation}
   .icon-btn:hover{border-color:transparent;color:var(--muted)}
   .icon-btn.danger:hover{color:var(--physical)}
 }
-.fab{position:fixed;z-index:21;right:max(16px,env(safe-area-inset-right,0px),calc(50vw - 304px));bottom:calc(80px + env(safe-area-inset-bottom,0px));display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:14px 20px 14px 16px;background:var(--accent);color:var(--accent-ink);font-weight:800;font-size:15.5px;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 35%,transparent),0 2px 4px rgba(0,0,0,.12);transition:transform .1s}
-.fab:active{transform:scale(.96)}
-.fab svg{width:20px;height:20px}
-.fab[hidden]{display:none}
 .tabs button{position:relative}
 .tabs button.has-dot::after{content:"";position:absolute;top:5px;left:calc(50% + 9px);width:8px;height:8px;border-radius:50%;background:var(--physical);box-shadow:0 0 0 2px var(--surface)}
 .nudge .go{margin-top:8px;padding:7px 12px;font-size:13px}
@@ -405,7 +401,7 @@ button,label,summary,select{touch-action:manipulation}
 /* sign in, create and join */
 .gate{display:none}
 .gated .gate{display:block;max-width:420px;margin:28px auto 0}
-.gated .streak,.gated .view,.gated .tabs,.gated .fab{display:none!important}
+.gated .streak,.gated .view,.gated .tabs{display:none!important}
 .gate h2{font-size:26px;font-weight:800;letter-spacing:-.01em}
 .gate-sub{color:var(--muted);margin:8px 0 20px}
 .gate-wide{width:100%;padding:14px 18px;font-size:16px}
@@ -473,9 +469,6 @@ button,label,summary,select{touch-action:manipulation}
 #potBody section:first-child{margin-top:22px}
 .jar-stats{right:44%;gap:8px 18px}
 .board-row:last-child,.mrow:last-child{padding-bottom:0}
-.fab span{overflow:hidden;white-space:nowrap}
-.fab.small{padding:15px;gap:0}
-.fab.small span{width:0}
 .entry:not(:has(.acts)){grid-template-columns:4px 1fr}
 .social{gap:5px}
 .react{min-width:40px;padding:3px 7px}
@@ -490,3 +483,52 @@ button,label,summary,select{touch-action:manipulation}
 .installed .wrap{padding-top:calc(34px + env(safe-area-inset-top,0px))}
 /* Fade what scrolls under the strip, so it doesn't end in a hard line. Stops short of the header at rest. */
 .installed .top-strip::after{content:"";position:absolute;top:100%;left:0;right:0;height:22px;background:linear-gradient(var(--bg),color-mix(in srgb,var(--bg) 0%,transparent));pointer-events:none}
+
+/* bottom bar with Check off in the middle */
+.tabs .in{grid-template-columns:1fr 1fr 1.15fr 1fr 1fr;align-items:end}
+.tabs button{transition:transform .12s}
+.tabs button:active{transform:scale(.93)}
+.tabs .add{color:var(--fg);padding-top:0;overflow:visible}
+.tabs .add i{width:60px;height:60px;margin-top:-30px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;box-shadow:0 0 0 5px var(--bg),0 8px 18px color-mix(in srgb,var(--accent) 40%,transparent)}
+.tabs .add svg{width:28px;height:28px}
+.tabs .add:disabled{opacity:.45}
+.wrap{padding-bottom:calc(128px + env(safe-area-inset-bottom,0px))}
+.toast{bottom:calc(118px + env(safe-area-inset-bottom,0px))}
+.toast:popover-open{inset:auto auto calc(118px + env(safe-area-inset-bottom,0px)) 50%;margin:0;border:0;width:max-content;max-width:calc(100vw - 48px);text-align:center;border-radius:22px;animation:toast-in .22s ease both}
+@keyframes toast-in{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translateX(-50%)}}
+
+/* sheets */
+body{overflow-x:clip}
+dialog[open]::backdrop{animation:shade .28s ease both}
+dialog.closing::backdrop{animation:shade-out .23s ease both}
+@keyframes shade{from{opacity:0}}
+@keyframes shade-out{to{opacity:0}}
+/* The dialog fills the screen and the sheet sits at its bottom, so touches on the dimmed part land on it, not on the page behind. */
+dialog:not(#lightbox){inset:0;height:100dvh;max-height:none;overflow:clip}
+dialog[open]:not(#lightbox){display:flex;flex-direction:column;justify-content:flex-end}
+dialog>.sheet{width:100%;flex:none}
+dialog:not(#lightbox)>:first-child{will-change:transform;outline:none}
+dialog[open]:not(.closing,#lightbox)>:first-child{animation:sheet-in .34s cubic-bezier(.32,.72,0,1) backwards}
+@keyframes sheet-in{from{transform:translateY(100%)}}
+.sheet{overscroll-behavior:contain}
+.sheet::before{content:"";display:block;width:38px;height:5px;border-radius:3px;background:var(--line);margin:-8px auto 12px}
+#lightbox[open] img{animation:zoom .22s ease both}
+@keyframes zoom{from{opacity:0;transform:scale(.94)}}
+
+/* Wrapped */
+.wrap-card{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;border:0;border-radius:18px;padding:16px 18px;margin:0 0 14px;background:linear-gradient(120deg,#1b2547,#3a2a5c);color:#F4F1FF;transition:transform .12s}
+.wrap-card:active{transform:scale(.98)}
+.wrap-card b{display:block;font-family:var(--f-display);font-size:18px}
+.wrap-card small{font-size:13px;opacity:.8}
+.wrap-card svg{width:20px;height:20px;flex:none}
+#wrapCal .wrap-card{margin-top:16px}
+dialog.full{height:100dvh;inset:0}
+dialog.full .story{height:100%;min-height:0;border-radius:0;padding:env(safe-area-inset-top,0px) 0 calc(14px + env(safe-area-inset-bottom,0px))}
+.story-top{display:flex;align-items:center;gap:10px;padding:14px 16px 0;position:relative;z-index:2}
+.story-top h2{flex:1;font-size:20px;font-weight:800}
+.story-top select,.story-top .ds-nav{background:rgba(255,255,255,.12);color:inherit;border:0}
+.story-top select{font-size:16px;border-radius:20px;height:40px;padding:0 10px}
+#slideHost{flex:1;display:flex;min-height:0}
+.story .story-foot{color:inherit;opacity:.7;margin:0;padding:0 20px}
+.full .tapzones{inset:calc(env(safe-area-inset-top,0px) + 80px) 0 0;z-index:1}
+#wrapTitle:focus{outline:none}

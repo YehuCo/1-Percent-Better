@@ -67,7 +67,6 @@ export function openSettings({esc, toast, settingsForm, shareInvite, stopDemo, r
     if (await saveSettings(updated)) { S.settings = updated; toast(same ? "Saved" : `Saved. Starts ${fmtShort(nextStart)}.`); refresh(); $("setSheet").close(); }
     b.disabled = false;
   });
-  if (!$("setSheet").open) $("setSheet").showModal();
+  $("setSheet").showModal();
   $("setBody").scrollTop = 0;
 }
-$("setSheet").addEventListener("click", e => { if (e.target === $("setSheet")) $("setSheet").close(); });

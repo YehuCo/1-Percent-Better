@@ -41,6 +41,7 @@ if (navigator.standalone === true || matchMedia("(display-mode: standalone)").ma
 
   <main id="view-today" class="view">
     <div class="card install-card" id="installCard" hidden></div>
+    <div id="wrapToday"></div>
     <div class="nudges" id="nudges"></div>
     <section id="picksSec"></section>
     <section>
@@ -64,6 +65,7 @@ if (navigator.standalone === true || matchMedia("(display-mode: standalone)").ma
     <div class="cal-legend" id="calLegend"></div>
     <div class="cal" id="cal"></div>
     <p class="help" style="color:var(--muted);font-size:13px;margin-top:12px">Tap a day to see its check-offs and photos. Stripes show the 2 that counted.</p>
+    <div id="wrapCal"></div>
   </main>
 
   <main id="view-group" class="view" hidden><div id="groupBody"></div></main>
@@ -81,32 +83,18 @@ if (navigator.standalone === true || matchMedia("(display-mode: standalone)").ma
     <div id="potBody"></div>
   </main>
 
-  <main id="view-wrapped" class="view" hidden>
-    <div class="wrapped-ctl">
-      <div><div class="eyebrow">Your year</div><h2 style="font-size:22px;font-weight:800">Wrapped</h2></div>
-      <select id="yearSel" aria-label="Year"></select>
-    </div>
-    <div class="story" id="story">
-      <canvas id="storyBg"></canvas>
-      <div class="bars" id="storyBars"></div>
-      <div id="slideHost" style="flex:1;display:flex"></div>
-      <div class="tapzones"><button id="tapPrev" aria-label="Previous"></button><button id="tapNext" aria-label="Next"></button></div>
-    </div>
-    <div class="story-foot"><span id="storyNote"></span><span class="num" id="storyPos"></span></div>
-  </main>
 </div>
 
-<nav class="tabs" role="tablist" aria-label="Sections">
+<nav class="tabs" aria-label="Sections">
   <div class="in">
-    <button role="tab" id="tab-today" aria-selected="true" data-view="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.3l2.4 2.4 4.6-4.9"/></svg>Today</button>
-    <button role="tab" id="tab-calendar" aria-selected="false" data-view="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Calendar</button>
-    <button role="tab" id="tab-group" aria-selected="false" data-view="group"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.2"/><circle cx="17" cy="9.5" r="2.5"/><path d="M3.5 19c.8-3.2 3-5 5.5-5s4.7 1.8 5.5 5M14.5 14.6c2.6-.6 5 .8 6 4.4"/></svg>Group</button>
-    <button role="tab" id="tab-pot" aria-selected="false" data-view="pot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 7h10l1.5 3.5c1.5 3.5.5 9.5-6.5 9.5S4 14 5.5 10.5z"/><path d="M9 4h6M12 12v4M10.5 13h2.5"/></svg>Pay-ups</button>
-    <button role="tab" id="tab-wrapped" aria-selected="false" data-view="wrapped"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l2.5 5.5L20 9l-4.2 4 1.1 6L12 16l-4.9 3 1.1-6L4 9l5.5-.5z"/></svg>Wrapped</button>
+    <button id="tab-today" aria-current="page" data-view="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.3l2.4 2.4 4.6-4.9"/></svg>Today</button>
+    <button id="tab-calendar" data-view="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Calendar</button>
+    <button class="add" id="fab" type="button"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></i>Check off</button>
+    <button id="tab-group" data-view="group"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.2"/><circle cx="17" cy="9.5" r="2.5"/><path d="M3.5 19c.8-3.2 3-5 5.5-5s4.7 1.8 5.5 5M14.5 14.6c2.6-.6 5 .8 6 4.4"/></svg>Group</button>
+    <button id="tab-pot" data-view="pot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 7h10l1.5 3.5c1.5 3.5.5 9.5-6.5 9.5S4 14 5.5 10.5z"/><path d="M9 4h6M12 12v4M10.5 13h2.5"/></svg>Pay-ups</button>
   </div>
 </nav>
 
-<button class="fab" id="fab" type="button" aria-label="Check off" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Check off</span></button>
 
 <dialog id="sheet">
   <form class="sheet" id="logForm" method="dialog" novalidate>
@@ -155,6 +143,14 @@ if (navigator.standalone === true || matchMedia("(display-mode: standalone)").ma
 <dialog id="daySheet" aria-labelledby="dsTitle"><div class="sheet day-sheet" id="dsBody"></div></dialog>
 <dialog id="setSheet" aria-labelledby="setTitle"><div class="sheet day-sheet" id="setBody"></div></dialog>
 <dialog id="installSheet" aria-labelledby="installTitle"><div class="sheet"><h2 id="installTitle">Add to your home screen</h2><ol class="steps" id="installSteps"></ol><button type="button" class="btn gate-wide" id="installClose">Got it</button></div></dialog>
+<dialog id="wrapSheet" class="full" aria-labelledby="wrapTitle"><div class="story" id="story">
+  <canvas id="storyBg"></canvas>
+  <div class="bars" id="storyBars"></div>
+  <div class="story-top"><h2 id="wrapTitle" tabindex="-1" autofocus>Wrapped</h2><select id="yearSel" aria-label="Year"></select><button class="ds-nav" id="wrapClose" aria-label="Close">×</button></div>
+  <div id="slideHost"></div>
+  <div class="story-foot"><span id="storyNote"></span><span class="num" id="storyPos"></span></div>
+  <div class="tapzones"><button id="tapPrev" aria-label="Previous"></button><button id="tapNext" aria-label="Next"></button></div>
+</div></dialog>
 <dialog id="lightbox"><img id="lbImg" alt=""><div class="cap" id="lbCap"></div></dialog>
 <div class="toast" id="toast" hidden></div>
 

@@ -10,6 +10,7 @@ import { blank, mode, S, inviteCode, photosOn, connectUI, initStore, inviteLink,
 import { renderGate, closeGate } from "./gate.js";
 import { initInstall, renderInstall } from "./install.js";
 import { openSettings } from "./settings.js";
+import { slideIn, makeSheet } from "./motion.js";
 
 /* ================= helpers ================= */
 
@@ -19,7 +20,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 
 let toastT;
 
-function toast(msg){ const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2400); }
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  if (t.showPopover) { t.popover = "manual"; try { t.hidePopover(); } catch {} t.showPopover(); }      // sits above an open sheet
+  clearTimeout(toastT); toastT = setTimeout(() => { try { t.hidePopover?.(); } catch {} t.hidden = true; }, 2400);
+}
 
 const nameOf = id => id === S.me ? "You" : (S.names[id] || "Group member");
 
@@ -64,43 +69,41 @@ function proofDue(){
 
 /* ================= views ================= */
 
-const VIEWS = ["today","calendar","group","pot","wrapped"];
+const VIEWS = ["today","calendar","group","pot"];
 
 let view = "today";
 
-function setView(v){
-  view = v;
-  VIEWS.forEach(x => { $("view-"+x).hidden = x !== v; $("tab-"+x).setAttribute("aria-selected", String(x === v)); });
-  if (v !== "wrapped") stopStoryAnim();
+const scrolls = {};      // where you were on each tab, so coming back doesn't lose your place
+function setView(v, {top = false} = {}){
+  const was = view, dir = Math.sign(VIEWS.indexOf(v) - VIEWS.indexOf(was));
+  scrolls[was] = scrollY; view = v;
+  VIEWS.forEach(x => { $("view-"+x).hidden = x !== v; if (x === v) $("tab-"+x).setAttribute("aria-current", "page"); else $("tab-"+x).removeAttribute("aria-current"); });
   if (v !== "pot") stopJar();
   try { localStorage.setItem("opb.trial.view", v); } catch {}
-  renderAll(); window.scrollTo(0,0);
+  renderAll(); scrollTo(0, top ? 0 : scrolls[v] || 0);
+  if (dir) slideIn($("view-"+v), dir);
   if (v === "pot") jarBurst(16);
 }
 
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setView(b.dataset.view));
+// Tapping the tab you're already on takes you back to the top.
+document.querySelectorAll(".tabs [data-view]").forEach(b => b.onclick = () => { if (b.dataset.view === view) scrollTo({top: 0, behavior: "smooth"}); else setView(b.dataset.view); });
 
 $("fab").onclick = () => openSheet({});
 $("gear").onclick = () => openSettings({esc, toast, settingsForm, shareInvite, stopDemo, refresh: renderAll});
-// Shrink the Check off button to a circle while you're reading further down, so it covers less.
-addEventListener("scroll", () => $("fab").classList.toggle("small", scrollY > 120), {passive: true});
-
 // Days and weeks close at midnight, which reads as the wrong day ("Wed 12:00 AM"), so name the day that ends.
 const closeDay = date => new Date(dayCloseTs(date) - 6e4).toLocaleDateString(undefined, {weekday: "long"});
 // Check-offs that move a goal forward. Going past a category's target doesn't.
 const toward = st => AREAS.reduce((n, a) => n + Math.min(st.c[a.id], st.targets[a.id]), 0);
 
-// The Check off button floats over the screens where you'd log something, when there's a day still open.
-
 function renderChrome(){
-  $("fab").hidden = !["today","calendar","group"].includes(view) || mode === "loading" || !openDays().length;
+  $("fab").disabled = !openDays().length;
   const pv = pendingVotes().length; const tg = $("tab-group");
   tg.classList.toggle("has-dot", pv > 0);
   tg.setAttribute("aria-label", pv ? `Group, ${pv} vote${pv === 1 ? "" : "s"} needed` : "Group");
 }
 
 function renderAll(){
-  const gated = mode === "loading";
+  const gated = mode === "loading", opening = !gated && document.body.classList.contains("gated");
   document.body.classList.toggle("gated", gated);
   if (gated) { $("todayLabel").textContent = fmtLong(todayStr()); renderGate({esc, toast, startDemo, settingsForm}); return; }
   closeGate();
@@ -111,7 +114,7 @@ function renderAll(){
   if (view === "calendar") renderCalendar();
   if (view === "group") renderGroup();
   if (view === "pot") renderPot();
-  if (view === "wrapped") renderWrapped();
+  if (opening) slideIn($("view-"+view));
   if ($("catSheet").open) renderCatSheet();
   if ($("daySheet").open) renderDaySheet();
 }
@@ -232,6 +235,7 @@ let goalDefs = [];
 
 function renderToday(){
   renderInstall(mode === "cloud");
+  renderWrapCard();
   const now = new Date(); const ws = monday(now), bs = blockStart(now); const t = todayStr();
   const wst = weekStatus(S.me, ws), bst = blockStatus(S.me, bs);
   goalDefs = [];
@@ -267,7 +271,7 @@ function renderNudges(wst){
   $("nudges").innerHTML = n.join("");
   wire($("nudges"));
   const si = $("nudges").querySelector("[data-share]"); if (si) si.onclick = shareInvite;
-  $("nudges").querySelectorAll("[data-go]").forEach(b => b.onclick = () => setView(b.dataset.go));
+  $("nudges").querySelectorAll("[data-go]").forEach(b => b.onclick = () => setView(b.dataset.go, {top: true}));
 }
 
 function renderPicks(){
@@ -295,7 +299,7 @@ function renderPicks(){
 
 let csGoal = 0, csArea = "physical";
 
-function openCat(gi, area){ csGoal = gi; csArea = area; renderCatSheet(); if (!$("catSheet").open) $("catSheet").showModal(); }
+function openCat(gi, area){ csGoal = gi; csArea = area; renderCatSheet(); $("catSheet").showModal(); }
 
 function renderCatSheet(){
   const g = goalDefs[csGoal] || {start: monday(new Date()), n: 7, title: "This week"}; const a = AREA[csArea]; const t = todayStr();
@@ -319,21 +323,22 @@ function renderCatSheet(){
   const lg = $("csLog"); if (lg) lg.onclick = () => openSheet({area: csArea});
 }
 
-$("catSheet").addEventListener("click", e => { if (e.target === $("catSheet")) $("catSheet").close(); });
 
 /* ---------- calendar + day sheet ---------- */
 
 let calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1), selDay = todayStr(), calWho = null, dsArea = null;
 
-$("calPrev").onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth()-1, 1); renderCalendar(); };
+$("calPrev").onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth()-1, 1); renderCalendar(); slideIn($("cal"), -1); };
 
-$("calNext").onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth()+1, 1); renderCalendar(); };
+$("calNext").onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth()+1, 1); renderCalendar(); slideIn($("cal"), 1); };
 
 $("calToday").onclick = () => { calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1); renderCalendar(); };
 
 $("calLegend").innerHTML = AREAS.map(a => `<span style="--c:var(--${a.id})"><i></i>${a.name}</span>`).join("") + `<span><b style="color:var(--ok)">✓</b> week goal hit</span><span>🤡 week missed</span>`;
 
 function renderCalendar(){
+  const yr = new Date().getFullYear();
+  $("wrapCal").innerHTML = wrapCard(`Your ${yr} so far`, "Totals, streaks and your best moments"); $("wrapCal").firstChild.onclick = () => openWrapped(yr);
   const people = [S.me, ...memberIds().filter(id => id !== S.me)];
   if (!calWho || !people.includes(calWho)) calWho = S.me;
   $("calMembers").innerHTML = people.length > 1 ? people.map(id => `<button class="chipbtn" aria-pressed="${id===calWho}" data-who="${esc(id)}">${esc(nameOf(id))}</button>`).join("") : "";
@@ -358,7 +363,7 @@ function renderCalendar(){
   $("cal").querySelectorAll("[data-day]").forEach(b => b.onclick = () => openDay(b.dataset.day));
 }
 
-function openDay(day){ selDay = day; dsArea = null; renderDaySheet(); if (!$("daySheet").open) $("daySheet").showModal(); }
+function openDay(day){ selDay = day; dsArea = null; renderDaySheet(); $("daySheet").showModal(); }
 
 function renderDaySheet(){
   const l = entriesOf(calWho, selDay); const mine = calWho === S.me; const pi = passInfo(calWho, selDay);
@@ -383,9 +388,8 @@ function renderDaySheet(){
   const lg = $("dsLog"); if (lg) lg.onclick = () => openSheet({area: dsArea, date: selDay});
 }
 
-function stepDay(n){ const d = addDays(parse(selDay), n); if (ymd(d) > todayStr()) return; if (d.getMonth() !== calMonth.getMonth()) { calMonth = new Date(d.getFullYear(), d.getMonth(), 1); renderCalendar(); } openDay(ymd(d)); }
+function stepDay(n){ const d = addDays(parse(selDay), n); if (ymd(d) > todayStr()) return; if (d.getMonth() !== calMonth.getMonth()) { calMonth = new Date(d.getFullYear(), d.getMonth(), 1); renderCalendar(); } openDay(ymd(d)); slideIn($("dsBody").querySelector(".entries"), n); }
 
-$("daySheet").addEventListener("click", e => { if (e.target === $("daySheet")) $("daySheet").close(); });
 
 /* ---------- group ---------- */
 
@@ -572,7 +576,6 @@ const closeSheet = () => { if (sheet.open) sheet.close(); };
 
 $("cancelBtn").onclick = closeSheet;
 
-sheet.addEventListener("click", e => { if (e.target === sheet) closeSheet(); });
 
 $("logForm").addEventListener("submit", async e => {
   e.preventDefault(); if (!validate()) return;
@@ -709,11 +712,24 @@ let slides = [], slideIx = 0, storyYear = new Date().getFullYear();
 
 $("yearSel").onchange = () => { storyYear = +$("yearSel").value; slideIx = 0; renderWrapped(); };
 
+const wrapCard = (title, sub) => `<button class="wrap-card"><span><b>${title}</b><small>${sub}</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>`;
+// Wrapped comes to Today only around New Year's. The rest of the year it's on Calendar.
+function renderWrapCard(){
+  const d = new Date(), y = d.getFullYear(), m = d.getMonth(), host = $("wrapToday");
+  const yr = m === 11 && d.getDate() >= 20 ? y : m === 0 && d.getDate() <= 14 ? y-1 : 0;
+  if (!yr || !Object.keys(myLogs()).some(k => k.startsWith(yr+"-"))) { host.innerHTML = ""; return; }
+  host.innerHTML = yr === y ? wrapCard(`Your ${yr}, almost wrapped`, "See how your year is adding up") : wrapCard(`Your ${yr} Wrapped is here`, "The whole year, in under a minute");
+  host.firstChild.onclick = () => openWrapped(yr);
+}
+function openWrapped(y){ storyYear = y; slideIx = 0; $("wrapSheet").showModal(); renderWrapped(); }
+$("wrapClose").onclick = () => $("wrapSheet").close();
+$("wrapSheet").addEventListener("close", stopStoryAnim);
+
 $("tapNext").onclick = () => go(1); $("tapPrev").onclick = () => go(-1);
 
-document.addEventListener("keydown", e => { if ($("daySheet").open && !sheet.open) { if (e.key === "ArrowLeft") stepDay(-1); if (e.key === "ArrowRight") stepDay(1); return; } if (view !== "wrapped" || sheet.open) return; if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); });
+document.addEventListener("keydown", e => { if ($("daySheet").open && !sheet.open) { if (e.key === "ArrowLeft") stepDay(-1); if (e.key === "ArrowRight") stepDay(1); return; } if (!$("wrapSheet").open) return; if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); });
 
-function go(d){ slideIx = Math.max(0, Math.min(slides.length-1, slideIx + d)); drawSlide(); }
+function go(d){ const n = Math.max(0, Math.min(slides.length-1, slideIx + d)); if (n !== slideIx) { slideIx = n; drawSlide(); } }
 
 function yearStats(who, y){
   const es = Object.entries(S.logs[who] || {}).flatMap(([d, doc]) => doc.entries.map(e => ({...e, date:d}))).filter(e => e.date.startsWith(y+"-"));
@@ -827,6 +843,9 @@ function makeDemo(){
 /* ---------- boot ---------- */
 
 try { const v = localStorage.getItem("opb.trial.view"); if (v && VIEWS.includes(v)) view = v; } catch {}
+
+for (const id of ["proofSheet", "passSheet", "catSheet", "daySheet", "setSheet", "installSheet", "wrapSheet"]) makeSheet($(id));
+makeSheet($("sheet"), {hold: () => !!$("fSummary").value.trim()});      // don't lose what's been typed to a stray pull or tap
 
 connectUI({toast, changed: queueRender});
 initInstall(queueRender);
