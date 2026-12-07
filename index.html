@@ -18,10 +18,12 @@
   <header class="top">
     <div>
       <div class="eyebrow" id="todayLabel">Today</div>
-      <h1>1<span>%</span> Better<span class="trial-tag">Trial</span></h1>
+      <h1>1<span>%</span> Better</h1>
     </div>
     <div class="streak"><b class="num" id="streakN">0</b><span id="streakLbl">weeks hit in a row</span></div>
   </header>
+
+  <main id="gate" class="gate"></main>
 
   <main id="view-today" class="view">
     <div class="nudges" id="nudges"></div>
@@ -117,9 +119,9 @@
 <dialog id="proofSheet">
   <form class="sheet" id="proofForm" method="dialog" novalidate>
     <h2>Show your proof</h2>
-    <p class="sub">Two friends called cap. Add a photo or screenshot within 24 hours or this check-off won't count. Proof is visible to the group, even on a private entry.</p>
-    <div class="field"><label>Photo or screenshot</label><div class="photo-pick"><img id="pPhotoPrev" alt="" hidden><label class="btn ghost" for="pPhoto">Choose image</label><input type="file" id="pPhoto" accept="image/*"></div></div>
-    <div class="field"><label for="pNote">Anything to add?</label><textarea id="pNote"></textarea></div>
+    <p class="sub" id="proofSub"></p>
+    <div class="field" id="pPhotoField"><label>Photo or screenshot</label><div class="photo-pick"><img id="pPhotoPrev" alt="" hidden><label class="btn ghost" for="pPhoto">Choose image</label><input type="file" id="pPhoto" accept="image/*"></div></div>
+    <div class="field"><label for="pNote" id="pNoteLabel">Anything to add?</label><textarea id="pNote"></textarea></div>
     <div class="sheet-acts"><button type="button" class="btn ghost" id="proofCancel">Cancel</button><button type="submit" class="btn" id="proofSave" disabled>Submit proof</button></div>
   </form>
 </dialog>

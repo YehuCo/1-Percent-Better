@@ -203,11 +203,12 @@ function weekStatus(who, ws){
 
 function blockStatus(who, bs){
   const type = memberType(who, bs); if (type === "none") return {type, req:null};
-  const p = passesIn(who, bs, 14);
   let req, from = bs, n = 14;
   if (type === "pro") { const jd = S.members[who].joinDay; const left = daysBetween(jd, ymd(addDays(bs, 13))); req = proratedVec(left); from = addDays(parse(jd), 1); n = left; }
   else req = BLOCK_VEC;
   if (!req) return {type:"none", req:null};
+  // A late joiner's passes only count for days that are part of their goal.
+  const p = passesIn(who, from, n);
   req = reduceVec(req, p.granted);
   const k = countsIn(who, from, n); const a = assign(k.c, req);
   const closed = Date.now() >= addDays(bs, 14).getTime();

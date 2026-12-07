@@ -11,10 +11,12 @@ Needs Node 22 or later.
 
 ```bash
 npm install
-npm run dev
+npm run dev:local
 ```
 
-Then open http://localhost:5173. Use your browser's phone view, since the app is built for phones.
+Then open http://localhost:5174. This runs against Firebase's local emulators (needs Java), so nothing touches real data, and everything is wiped when you stop it. To sign in, enter any made-up email, then open the link printed in the terminal.
+
+`npm run dev` runs the same app at http://localhost:5173 against the **live** database. Use your browser's phone view, since the app is built for phones.
 
 `npm run build` makes the production files in `dist/`.
 
@@ -31,7 +33,9 @@ Then open http://localhost:5173. Use your browser's phone view, since the app is
 | `index.html` | The page: header, tab bar, screens and sheets |
 | `src/styles.css` | All styles, phone-first, with light and dark themes |
 | `src/rules.js` | The rules: dates, goals, the daily 2, Cap, passes, prorating and pay-ups. No page or storage code |
-| `src/store.js` | Loading and saving data. The only file that changes for Firebase |
+| `src/store.js` | Signing in, groups, and loading and saving data in Firebase |
+| `src/firebase.js` | Connects to the Firebase project, or to the local emulators |
+| `src/gate.js` | The screens before the app opens: sign in, name, create or join a group |
 | `src/app.js` | Screens, sheets, the example group and startup |
 | `firestore.rules`, `storage.rules` | Who can read and write what, enforced by Firebase |
 | `firebase.json` | Hosting, rules and emulator settings |

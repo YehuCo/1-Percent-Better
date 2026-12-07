@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:local": "firebase emulators:exec --only auth,firestore --project demo-one-percent-better 'VITE_EMULATORS=1 vite --port 5174 --strictPort'",
     "build": "vite build",
     "preview": "vite preview",
     "test": "TZ=UTC vitest run --exclude 'test/security/**'",

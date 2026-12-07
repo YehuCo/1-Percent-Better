@@ -6,7 +6,8 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/700.css";
 import "./styles.css";
 import { AREAS, AREA, actOf, labelOf, MIN_WORDS, MAX_GROUP, DAILY, ymd, parse, addDays, monday, blockStart, todayStr, daysBetween, fmtLong, fmtShort, fmtDow, fmtWhen, dayCloseTs, words, uid, money, listAnd, entriesOf, memberIds, isMember, others, key3, pickedIds, dayLocked, openDays, capInfo, passInfo, countsIn, weekStatus, blockStatus, costFor, costText, oweFor, clownInfo, weeksStreak, computeBlocks, isPaid } from "./rules.js";
-import { blank, mode, S, canWrite, isOwner, myLogs, persistDay, myVotes, saveVotes, savePasses, savePaid, initStore, uploadPhoto, connectUI, enterDemo, exitDemo, saveSettings, saveMember } from "./store.js";
+import { blank, mode, S, phase, isOwner, inviteCode, photosOn, connectUI, initStore, logOut, inviteLink, accountEmail, myLogs, myVotes, persistDay, saveProof, saveVotes, savePasses, savePaid, uploadPhoto, saveSettings, enterDemo, exitDemo } from "./store.js";
+import { renderGate, closeGate } from "./gate.js";
 
 /* ================= helpers ================= */
 
@@ -22,7 +23,13 @@ const nameOf = id => id === S.me ? "You" : (S.names[id] || "Group member");
 
 let renderQueued = false;
 
-function queueRender(){ if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; renderAll(); }); }
+// Friends' updates arrive at any moment, so hold the redraw while someone is typing on the page or mid-tap.
+let pressing = false;
+addEventListener("pointerdown", () => { pressing = true; }, true);
+for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => setTimeout(() => { pressing = false; }, 50), true);
+const isBusy = () => pressing || !!document.activeElement?.closest?.("main input, main select, main textarea");
+function queueRender(){ if (renderQueued) return; renderQueued = true; setTimeout(tryRender, 30); }
+function tryRender(){ if (mode !== "loading" && isBusy()) { setTimeout(tryRender, 500); return; } renderQueued = false; renderAll(); }
 
 function showBanner(text, actionLabel, action){
   const b = $("banner"); b.hidden = false;
@@ -34,12 +41,12 @@ function hideBanner(){ $("banner").hidden = true; }
 
 function startDemo(){ enterDemo(makeDemo()); showBanner("You're looking at an example group. Nothing here is saved.", "Exit example", stopDemo); renderAll(); toast("Example group loaded"); }
 
-function stopDemo(){ exitDemo(); if (mode === "local") showBanner("Saved in this browser only. Groups need you signed in to Claude."); else if (canWrite) hideBanner(); renderAll(); }
+function stopDemo(){ exitDemo(); hideBanner(); renderAll(); window.scrollTo(0,0); }
 
 // Other members' pass requests that are still open and that you haven't voted on.
 
 function pendingVotes(){
-  if (mode === "local" || mode === "loading" || !isMember(S.me) || !canWrite) return [];
+  if (mode === "loading" || !isMember(S.me)) return [];
   return others(S.me).flatMap(id => Object.keys(S.passes[id]?.req || {}).map(d => ({id, d, i: passInfo(id, d)})))
     .filter(r => r.i && r.i.status === "pending" && !r.i.mine).sort((a,b) => a.i.closes - b.i.closes);
 }
@@ -47,7 +54,7 @@ function pendingVotes(){
 // Your own check-offs that were capped and still need proof before the 24 hours run out.
 
 function proofDue(){
-  if (mode === "local" || mode === "loading" || !isMember(S.me)) return [];
+  if (mode === "loading" || !isMember(S.me)) return [];
   const out = [];
   for (let i = 0; i < 21; i++) { const d = ymd(addDays(new Date(), -i)); entriesOf(S.me, d).forEach(e => { const ci = capInfo(S.me, d, e); if (ci.status === "needproof") out.push({d, e, ci}); }); }
   return out.sort((a,b) => a.ci.deadline - b.ci.deadline);
@@ -76,14 +83,17 @@ $("fab").onclick = () => openSheet({});
 // The Check off button floats over the screens where you'd log something, when there's a day still open.
 
 function renderChrome(){
-  $("fab").hidden = !["today","calendar","group"].includes(view) || mode === "loading" || !canWrite || !openDays().length;
+  $("fab").hidden = !["today","calendar","group"].includes(view) || mode === "loading" || !openDays().length;
   const pv = pendingVotes().length; const tg = $("tab-group");
   tg.classList.toggle("has-dot", pv > 0);
   tg.setAttribute("aria-label", pv ? `Group, ${pv} vote${pv === 1 ? "" : "s"} needed` : "Group");
 }
 
 function renderAll(){
-  if (!S.me) S.me = "loading";
+  const gated = mode === "loading";
+  document.body.classList.toggle("gated", gated);
+  if (gated) { $("todayLabel").textContent = fmtLong(todayStr()); renderGate({esc, toast, startDemo, settingsForm}); return; }
+  closeGate();
   renderChrome();
   $("todayLabel").textContent = fmtLong(todayStr());
   $("streakN").textContent = weeksStreak(S.me);
@@ -104,7 +114,7 @@ const photoURL = p => p ? (p.url || ("/_blob/" + p.id)) : "";
 
 function entryHTML(e, date, who, opts = {}){
   const a = AREA[e.area]; const label = labelOf(e); const mine = who === S.me;
-  const inGroup = mode !== "local" && isMember(who); const meIn = isMember(S.me);
+  const inGroup = isMember(who); const meIn = isMember(S.me);
   const hidden = e.priv && !mine;
   const counted = pickedIds(who, date).includes(e.id);
   const bits = [];
@@ -120,8 +130,7 @@ function entryHTML(e, date, who, opts = {}){
   if (ci) badges.push(({needproof:`<span class="badge bad">Capped · proof due ${esc(fmtWhen(ci.deadline))}</span>`, expired:`<span class="badge bad">No proof · doesn't count</span>`, proven:`<span class="badge ok">Proof posted</span>`})[ci.status] || (ci.n ? `<span class="badge warn">${ci.n} of ${ci.need} cap calls</span>` : ""));
   const photos = [!hidden && e.photo && {p:e.photo, cap:"Photo"}, e.proof && e.proof.photo && {p:e.proof.photo, cap:"Proof"}].filter(Boolean);
   let vote = "";
-  const dis = canWrite ? "" : "disabled";
-  if (ci && !mine && meIn && ci.windowOpen) vote = `<div class="vote-row"><button class="chipbtn cap" aria-pressed="${ci.mine}" data-cap="${esc(ci.key)}" ${dis}>${ci.mine ? "You called cap" : "Call cap"}</button><span>${ci.n} of ${ci.need} needed</span></div>`;
+  if (ci && !mine && meIn && ci.windowOpen) vote = `<div class="vote-row"><button class="chipbtn cap" aria-pressed="${ci.mine}" data-cap="${esc(ci.key)}">${ci.mine ? "You called cap" : "Call cap"}</button><span>${ci.n} of ${ci.need} needed</span></div>`;
   if (ci && !mine && meIn && !ci.cappable && !opts.compact) vote = `<div class="vote-row"><span>Prayer, silence and self-reflection can't be capped.</span></div>`;
   if (ci && mine && ci.status === "needproof") vote = `<div class="vote-row"><button class="btn" style="padding:7px 12px;font-size:13px" data-proof="${esc(e.id)}" data-date="${esc(date)}">Add proof</button><span>Due ${esc(fmtWhen(ci.deadline))}, or this won't count.</span></div>`;
   let social = "";
@@ -129,10 +138,10 @@ function entryHTML(e, date, who, opts = {}){
     const k = key3(who, date, e.id); const counts = {}; let myR = null;
     memberIds().forEach(v => { const r = S.votes[v]?.react?.[k]; if (r) { counts[r] = (counts[r]||0)+1; if (v === S.me) myR = r; } });
     const comments = memberIds().flatMap(v => (S.votes[v]?.cmt?.[k] || []).map(c => ({...c, by:v}))).sort((x,y) => x.at - y.at);
-    const canReact = !mine && meIn && canWrite;
+    const canReact = !mine && meIn;
     const shown = REACTS.filter(r => canReact || counts[r]);
     social = `<div class="social">${shown.map(r => `<button class="react ${myR===r?"on":""}" data-react="${esc(k)}" data-r="${r}" ${canReact?"":"disabled"} aria-label="React ${r}">${r}${counts[r]?`<span class="num">${counts[r]}</span>`:""}</button>`).join("")}
-      ${meIn && canWrite ? `<button class="react cmt-btn" data-cmtopen="${esc(k)}">Comment${comments.length?` <span class="num">${comments.length}</span>`:""}</button>` : ""}</div>
+      ${meIn ? `<button class="react cmt-btn" data-cmtopen="${esc(k)}">Comment${comments.length?` <span class="num">${comments.length}</span>`:""}</button>` : ""}</div>
       ${comments.length ? `<ul class="cmts">${comments.map(c => `<li><b>${esc(nameOf(c.by))}</b> ${esc(c.text)}</li>`).join("")}</ul>` : ""}
       <form class="cmt-form" data-cmtform="${esc(k)}" hidden><input maxlength="140" placeholder="Say something" aria-label="Comment"><button class="btn" type="submit">Send</button></form>`;
   }
@@ -370,24 +379,14 @@ $("daySheet").addEventListener("click", e => { if (e.target === $("daySheet")) $
 
 function renderGroup(){
   const host = $("groupBody");
-  if (mode === "local" || mode === "loading") {
-    host.innerHTML = `<div class="card"><h3>${mode === "loading" ? "Connecting…" : "Groups need you signed in"}</h3><p>${mode === "loading" ? "One moment." : "Open this page signed in to Claude to create or join a group."}</p>${mode === "local" ? `<div style="margin-top:10px"><button class="btn ghost" id="demoBtn2">See an example group</button></div>` : ""}</div>`;
-    const b = $("demoBtn2"); if (b) b.onclick = startDemo; return;
-  }
   const ids = memberIds(); const me = S.me; const owner = isOwner || mode === "demo";
   const curC = costFor(blockStart(new Date())); const t = todayStr(); const dow = (new Date().getDay()+6)%7;
   let html = "";
-  // setup / header
-  if (!S.settings) {
-    html += owner ? `<div class="card" style="margin-bottom:18px"><h3>Create your group</h3><p>Up to ${MAX_GROUP} friends. Everyone sees these stakes before they join.</p>${settingsForm({name:"", cost:10, mode:"flat"}, "Create group")}</div>`
-                  : `<div class="card"><h3>No group yet</h3><p>The person who shared this with you needs to create the group first.</p></div>`;
-    host.innerHTML = html; wireSettings(true); return;
-  }
   const full = ids.length >= MAX_GROUP;
   html += `<section><div class="card"><div class="spread"><h3 style="font-family:var(--f-display);font-size:20px">${esc(S.settings.name || "Our group")}</h3><span class="badge muted">${ids.length} of ${MAX_GROUP}</span></div>
     <div class="stakes"><span>Miss a week: get clowned</span><span>Miss a block: ${esc(costText(curC))}</span></div>
-    ${isMember(me) ? `<div style="margin-top:12px"><button class="btn ghost" id="passBtn" style="padding:8px 14px;font-size:13.5px" ${canWrite?"":"disabled"}>Request a pass</button></div>` : ""}
-    ${!isMember(me) ? (full ? `<p>This group is full.</p>` : `<p>Joining now gives you a prorated goal for the rest of this block: one check-off per day left, starting tomorrow. You start collecting from others in your first full block.</p><div style="margin-top:10px"><button class="btn" id="joinBtn" ${canWrite?"":"disabled"}>Join the group</button></div>`) : ""}
+    ${isMember(me) ? `<div style="margin-top:12px"><button class="btn ghost" id="passBtn" style="padding:8px 14px;font-size:13.5px" >Request a pass</button></div>` : ""}
+    ${mode === "cloud" && !full ? `<div class="invite"><div><span class="help">Invite code</span><b class="num">${esc(inviteCode)}</b></div><button class="btn" id="shareBtn">Share invite</button></div>` : ""}
     ${owner ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;font-size:14px">Change stakes</summary><p>Changes show in the feed and start with the next two-week block.</p>${settingsForm({name:S.settings.name, cost: curC.cost, mode: curC.mode}, "Save for next block")}</details>` : ""}
   </div></section>`;
   // pass requests and the card each one is shown as
@@ -396,7 +395,7 @@ function renderGroup(){
     return `<div class="card"><div class="spread"><div><span class="who">${esc(nameOf(r.id))}</span> <span style="color:var(--muted)">· ${esc(fmtDow(r.d))}</span></div>
       <span class="badge ${i.status==="granted"?"ok":i.status==="denied"?"bad":"warn"}">${i.status==="pending" ? `Voting until ${esc(fmtWhen(i.closes))}` : i.status === "granted" ? "Granted" : "Denied"}</span></div>
       <p style="color:var(--fg)">${esc(i.req.reason)}</p>
-      <div class="vote-row">${!own && isMember(me) && i.status === "pending" ? `<button class="chipbtn" aria-pressed="${i.mine==="yes"}" data-pv="${esc(i.key)}" data-val="yes" ${canWrite?"":"disabled"}>Yes</button><button class="chipbtn cap" aria-pressed="${i.mine==="no"}" data-pv="${esc(i.key)}" data-val="no" ${canWrite?"":"disabled"}>No</button>` : ""}<span>${i.yes} yes · ${i.no} no${i.status === "pending" ? " · only votes cast count, a tie is a no" : ""}</span></div></div>`; };
+      <div class="vote-row">${!own && isMember(me) && i.status === "pending" ? `<button class="chipbtn" aria-pressed="${i.mine==="yes"}" data-pv="${esc(i.key)}" data-val="yes" >Yes</button><button class="chipbtn cap" aria-pressed="${i.mine==="no"}" data-pv="${esc(i.key)}" data-val="no" >No</button>` : ""}<span>${i.yes} yes · ${i.no} no${i.status === "pending" ? " · only votes cast count, a tie is a no" : ""}</span></div></div>`; };
   // votes waiting on you go first, since they close in 24 hours
   const waiting = pendingVotes().map(p => `${p.id}|${p.d}`);
   const needVote = reqs.filter(r => waiting.includes(`${r.id}|${r.d}`));
@@ -412,8 +411,8 @@ function renderGroup(){
       const nk = `${id}|${ymd(monday(new Date()))}`; const nudged = !!S.votes[me]?.nudge?.[nk];
       const roasts = cl ? memberIds().flatMap(v => (S.votes[v]?.roast?.[`${id}|${cl.key}`] || []).map(r => ({...r, by:v}))) : [];
       return `<div class="board-row"><div><div class="nm">${cl ? "🤡 " : ""}${esc(nameOf(id))}</div><div class="sub">${weeksStreak(id)} weeks hit in a row · block ${b.req ? `${b.total}/${b.goalTotal}` : "–"}${cl ? ` · ${esc(cl.reasons[0].text)}` : ""}</div></div>
-        <div class="row" style="justify-content:flex-end">${st}${atRisk && id !== me && isMember(me) ? `<button class="chipbtn" data-nudge="${esc(nk)}" aria-pressed="${nudged}" ${canWrite?"":"disabled"}>${nudged ? "Nudged" : "Nudge"}</button>` : ""}</div>
-        ${cl ? `<div class="roasts">${roasts.length ? `<ul>${roasts.map(r => `<li><b>${esc(nameOf(r.by))}:</b> ${esc(r.text)}</li>`).join("")}</ul>` : ""}${id !== me && isMember(me) && canWrite ? `<form class="cmt-form" data-roast="${esc(`${id}|${cl.key}`)}"><input maxlength="100" placeholder="Leave a roast caption" aria-label="Roast caption"><button class="btn" type="submit">Roast</button></form>` : ""}</div>` : ""}</div>`;
+        <div class="row" style="justify-content:flex-end">${st}${atRisk && id !== me && isMember(me) ? `<button class="chipbtn" data-nudge="${esc(nk)}" aria-pressed="${nudged}" >${nudged ? "Nudged" : "Nudge"}</button>` : ""}</div>
+        ${cl ? `<div class="roasts">${roasts.length ? `<ul>${roasts.map(r => `<li><b>${esc(nameOf(r.by))}:</b> ${esc(r.text)}</li>`).join("")}</ul>` : ""}${id !== me && isMember(me) ? `<form class="cmt-form" data-roast="${esc(`${id}|${cl.key}`)}"><input maxlength="100" placeholder="Leave a roast caption" aria-label="Roast caption"><button class="btn" type="submit">Roast</button></form>` : ""}</div>` : ""}</div>`;
     }).join("");
     html += `</div><p style="font-size:12.5px;color:var(--muted);margin:8px 2px 0">You get a private nudge Thursday. From Saturday the group can see who's at risk. Weeks close Sunday night, and a clown comes off when you hit the next week's goal.</p></section>`;
   }
@@ -424,9 +423,11 @@ function renderGroup(){
   html += `<section><div class="sec-head"><h2>Passes</h2><span class="eyebrow">Last 14 days</span></div>`;
   html += rest.length ? `<div class="entries">${rest.map(passCard).join("")}</div>` : `<div class="empty">${needVote.length ? "No other pass requests" : "No pass requests"} in the last two weeks.</div>`;
   html += `</section>`;
+  if (mode === "cloud") html += `<p class="gate-foot">Signed in as ${esc(accountEmail())} <button class="icon-btn" id="outBtn">Sign out</button></p>`;
   host.innerHTML = html;
-  wire(host); wireSettings(false);
-  const jb = $("joinBtn"); if (jb) jb.onclick = joinGroup;
+  wire(host); wireSettings();
+  const sb = $("shareBtn"); if (sb) sb.onclick = shareInvite;
+  const ob = $("outBtn"); if (ob) ob.onclick = () => { ob.disabled = true; ob.textContent = "Signing out…"; logOut(); };
   const pb = $("passBtn"); if (pb) pb.onclick = openPass;
   host.querySelectorAll("[data-nudge]").forEach(b => b.onclick = () => { const v = myVotes(); v.nudge ||= {}; if (v.nudge[b.dataset.nudge]) return; v.nudge[b.dataset.nudge] = Date.now(); saveVotes(); renderAll(); toast("Nudge sent"); });
   host.querySelectorAll("[data-roast]").forEach(f => f.onsubmit = ev => { ev.preventDefault(); const text = f.querySelector("input").value.trim(); if (!text) return; const v = myVotes(); v.roast ||= {}; (v.roast[f.dataset.roast] ||= []).push({text: text.slice(0,100), at: Date.now()}); saveVotes(); renderAll(); });
@@ -461,35 +462,32 @@ function settingsForm(v, label){
   </div><div style="margin-top:10px"><button class="btn" id="saveSettings">${label}</button></div>`;
 }
 
-function wireSettings(isNew){
+function wireSettings(){
   const b = $("saveSettings"); if (!b) return;
   b.onclick = async () => {
-    const entry = {cost: Math.max(0, +$("sCost").value || 0), mode: $("sMode").value, at: Date.now(), from: isNew ? ymd(blockStart(new Date())) : ymd(addDays(blockStart(new Date()), 14))};
-    const next = {name: $("sName").value.trim() || "Our group", history: [...(S.settings?.history || []), entry]};
-    if (!isNew) { const last = S.settings.history.at(-1); if (last.from === entry.from) next.history = [...S.settings.history.slice(0,-1), entry]; }
-    S.settings = next;
-    await saveSettings(next);
-    if (isNew) await joinGroup(true);
-    renderAll(); toast(isNew ? "Group created" : "Saved. Starts next block.");
+    const entry = {cost: Math.max(0, +$("sCost").value || 0), mode: $("sMode").value, at: Date.now(), from: ymd(addDays(blockStart(new Date()), 14))};
+    const history = S.settings.history.filter(h => h.from !== entry.from);
+    const next = {name: $("sName").value.trim().slice(0, 40) || "Our group", history: [...history, entry]};
+    b.disabled = true;
+    if (await saveSettings(next)) { S.settings = next; toast("Saved. Starts next block."); }
+    renderAll();
   };
 }
 
-async function joinGroup(silent){
-  if (memberIds().length >= MAX_GROUP) { toast("This group is full."); return; }
-  const rec = {joinedAt: Date.now(), joinDay: todayStr()};
-  // the creator who sets up on a block's first day gets the full block
-  if (silent === true && todayStr() === ymd(blockStart(new Date()))) rec.joinDay = ymd(addDays(blockStart(new Date()), -1));
-  S.members[S.me] = rec;
-  await saveMember(rec);
-  renderAll(); if (silent !== true) toast("You're in.");
+async function shareInvite(){
+  const text = `Join ${S.settings.name} on 1% Better. Code: ${inviteCode}`, url = inviteLink();
+  if (navigator.share) { try { await navigator.share({title: "1% Better", text, url}); return; } catch (e) { if (e.name === "AbortError") return; } }
+  try { await navigator.clipboard.writeText(`${text}\n${url}`); toast("Invite copied"); } catch { toast(`Send them this code: ${inviteCode}`); }
 }
 
 /* ---------- pass sheet ---------- */
 
 function openPass(){
   const ws = monday(new Date()); const opts = [];
-  for (let i = 0; i < 7; i++) { const d = ymd(addDays(ws, i)); if (d >= todayStr() || !dayLocked(S.me, d)) if (!S.passes[S.me]?.req?.[d]) opts.push(d); }
+  for (let i = 0; i < 7; i++) { const d = ymd(addDays(ws, i)); if (d >= todayStr() || !dayLocked(S.me, d)) if (!S.passes[S.me]?.req?.[d] && d > (S.members[S.me]?.joinDay || "")) opts.push(d); }
+  if (!opts.length) { toast("There are no days left to ask for this week."); return; }
   $("passDate").innerHTML = opts.map(d => `<option value="${d}">${esc(fmtDow(d))}${d === todayStr() ? " (today)" : ""}</option>`).join("");
+  if (opts.includes(todayStr())) $("passDate").value = todayStr();
   $("passReason").value = ""; validatePass(); $("passSheet").showModal();
 }
 
@@ -562,7 +560,7 @@ function openSheet({area, date, entry} = {}){
   setArea(entry ? entry.area : (area || curArea), entry?.activity);
   $("fOther").value = entry?.other || ""; $("fSummary").value = entry?.summary || ""; $("fDetail").value = entry ? (entry.minutes || entry.detail || "") : "";
   $("fNew").checked = !!entry?.isNew; $("fPriv").checked = !!entry?.priv;
-  $("fPhoto").value = ""; keepPhoto = entry?.photo || null; $("photoField").hidden = mode === "local";
+  $("fPhoto").value = ""; keepPhoto = entry?.photo || null; $("photoField").hidden = !hasPhotos();
   if (keepPhoto) { $("fPhotoPrev").src = photoURL(keepPhoto); $("fPhotoPrev").hidden = false; $("fPhotoClear").hidden = false; } else { $("fPhotoPrev").hidden = true; $("fPhotoClear").hidden = true; }
   renderDayPick(); validate(); $("saveBtn").textContent = entry ? "Save" : "Check off";
   sheet.showModal();
@@ -597,20 +595,35 @@ $("logForm").addEventListener("submit", async e => {
 
 /* ---------- proof ---------- */
 
+// Until photo storage is set up, proof is a written explanation.
+const hasPhotos = () => photosOn || mode === "demo";
 let proofFor = null;
 
-function openProof(date, id){ proofFor = {date, id}; $("pPhoto").value = ""; $("pNote").value = ""; previewFile($("pPhoto"), $("pPhotoPrev")); $("proofSave").disabled = true; $("proofSave").textContent = "Submit proof"; $("proofSheet").showModal(); }
+const proofOk = () => { const ok = hasPhotos() ? !!$("pPhoto").files.length : words($("pNote").value) >= MIN_WORDS; $("proofSave").disabled = !ok; return ok; };
 
-$("pPhoto").addEventListener("change", () => { previewFile($("pPhoto"), $("pPhotoPrev")); $("proofSave").disabled = !$("pPhoto").files.length; });
+function openProof(date, id){
+  proofFor = {date, id}; $("pPhoto").value = ""; $("pNote").value = ""; previewFile($("pPhoto"), $("pPhotoPrev"));
+  $("pPhotoField").hidden = !hasPhotos();
+  $("proofSub").textContent = `Your check-off got capped. ${hasPhotos() ? "Add a photo or screenshot" : "Explain what you did, in at least 4 words,"} within 24 hours or it won't count. Proof is visible to the group, even on a private entry.`;
+  $("pNoteLabel").textContent = hasPhotos() ? "Anything to add?" : "Your proof";
+  $("proofSave").textContent = "Submit proof"; proofOk(); $("proofSheet").showModal();
+}
+
+$("pPhoto").addEventListener("change", () => { previewFile($("pPhoto"), $("pPhotoPrev")); proofOk(); });
+$("pNote").addEventListener("input", proofOk);
 
 $("proofCancel").onclick = () => $("proofSheet").close();
 
 $("proofForm").addEventListener("submit", async e => {
-  e.preventDefault(); const f = $("pPhoto").files[0]; if (!f || !proofFor) return;
-  $("proofSave").disabled = true; $("proofSave").textContent = "Uploading…";
-  const p = await uploadPhoto(f); if (!p) { $("proofSave").disabled = false; $("proofSave").textContent = "Submit proof"; return; }
+  e.preventDefault(); if (!proofFor || !proofOk()) return;
+  const proof = {note: $("pNote").value.trim(), at: Date.now()};
+  if (hasPhotos()) {
+    $("proofSave").disabled = true; $("proofSave").textContent = "Uploading…";
+    proof.photo = await uploadPhoto($("pPhoto").files[0]);
+    if (!proof.photo) { $("proofSave").textContent = "Submit proof"; proofOk(); return; }
+  }
   const ent = entriesOf(S.me, proofFor.date).find(x => x.id === proofFor.id);
-  if (ent) { ent.proof = {photo: p, note: $("pNote").value.trim(), at: Date.now()}; persistDay(proofFor.date); }
+  if (ent) saveProof(proofFor.date, ent, proof);
   $("proofSheet").close(); renderAll(); toast("Proof posted. It counts again.");
 });
 
@@ -620,11 +633,6 @@ let shownTotal = 0, lastTotal = null;
 
 function renderPot(){
   const host = $("potBody");
-  if (mode === "local" || mode === "loading" || !S.settings) {
-    $("jarAmt").textContent = "$0"; $("jarSub").textContent = mode === "local" ? "Groups need you signed in." : "Create a group on the Group tab first."; $("jarStats").innerHTML = "";
-    host.innerHTML = mode === "local" ? `<section><div class="card"><h3>No group</h3><p>Open this page signed in to Claude.</p><div style="margin-top:10px"><button class="btn ghost" id="demoBtn3">See an example group</button></div></div></section>` : "";
-    const b = $("demoBtn3"); if (b) b.onclick = startDemo; startJar(0); return;
-  }
   const M = computeBlocks(); const cur = M.current; const c = cur ? costFor(cur.bs) : costFor(blockStart(new Date()));
   const rows = cur ? cur.parts.map(id => ({id, st: blockStatus(id, cur.bs)})) : [];
   const onLine = rows.filter(r => !r.st.met).reduce((s, r) => s + oweFor(c, r.st.missedCats), 0);
@@ -647,7 +655,7 @@ function renderPot(){
       ${!b.ready ? `<p>${b.openCaps ? `${b.openCaps} capped check-off${b.openCaps===1?"":"s"} waiting on proof. ` : ""}${b.pendingPasses ? `${b.pendingPasses} pass vote${b.pendingPasses===1?"":"s"} still open. ` : ""}${!b.openCaps && !b.pendingPasses ? "Settles 24 hours after the block closes, once cap calls are done." : "Pay-ups wait for the results."}</p>`
         : !b.missers.length ? `<p>Everyone hit their goal. Nobody pays.</p>` : b.everyoneMissed || !b.hitters.length ? `<p>Everyone missed, so no money moves and everyone gets clowned.</p>` : !b.cost.cost ? `<p>${esc(listAnd(b.missers.map(m => nameOf(m.id))))} missed. Clowning only, no money.</p>`
         : `<div class="ledger" style="margin-top:6px">${b.transfers.map(t => { const paid = isPaid(t); return `<div class="lrow"><span><span class="who">${esc(nameOf(t.from))}</span> ${t.from===S.me?"pay":"pays"} <span class="who">${esc(nameOf(t.to))}</span></span>
-            <span class="row"><span class="money">${money(t.amount)}</span>${t.to === S.me ? `<button class="chipbtn" aria-pressed="${paid}" data-got="${esc(t.key)}" ${canWrite||mode==="demo"?"":"disabled"}>${paid ? "Received ✓" : "Mark received"}</button>` : `<span class="badge ${paid?"ok":"muted"}">${paid?"Paid":"Not paid yet"}</span>`}</span></div>`; }).join("")}</div>`}
+            <span class="row"><span class="money">${money(t.amount)}</span>${t.to === S.me ? `<button class="chipbtn" aria-pressed="${paid}" data-got="${esc(t.key)}" >${paid ? "Received ✓" : "Mark received"}</button>` : `<span class="badge ${paid?"ok":"muted"}">${paid?"Paid":"Not paid yet"}</span>`}</span></div>`; }).join("")}</div>`}
     </div>`).join("") : `<div class="empty">No finished blocks yet.</div>`;
   html += `<p style="font-size:12.5px;color:var(--muted);margin:8px 2px 0">The app keeps score. Pay over Venmo, and the person receiving marks it.</p></section>`;
   host.innerHTML = html;
@@ -820,8 +828,7 @@ function makeDemo(){
 
 try { const v = localStorage.getItem("opb.trial.view"); if (v && VIEWS.includes(v)) view = v; } catch {}
 
-connectUI({toast, showBanner, hideBanner, changed: queueRender});
-S.me = "loading"; S.logs.loading = {};
+connectUI({toast, changed: queueRender});
 
 setView(view);
 

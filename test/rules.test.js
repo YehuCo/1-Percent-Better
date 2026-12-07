@@ -257,6 +257,17 @@ describe("joining late", () => {
   });
 });
 
+describe("passes for late joiners", () => {
+  it("only count for days after joining", () => {
+    const S = makeGroup();
+    S.members.me.joinDay = day(6);
+    requestPass(S, "me", 5, at(6, 8)); votePass(S, "a", "me", 5, "yes");
+    now(8, 12); expect(blockStatus("me", BLOCK).goalTotal).toBe(7);
+    requestPass(S, "me", 8, at(8, 8)); votePass(S, "a", "me", 8, "yes");
+    now(9, 12); expect(blockStatus("me", BLOCK).goalTotal).toBe(6);
+  });
+});
+
 describe("cap", () => {
   it("needs 2 calls, then gives 24 hours to add proof", () => {
     const S = makeGroup();

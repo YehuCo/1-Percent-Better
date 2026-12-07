@@ -4,16 +4,25 @@
 import { readFileSync } from "node:fs";
 import { describe, it, beforeAll, beforeEach, afterAll } from "vitest";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch } from "firebase/firestore";
+import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getBytes } from "firebase/storage";
 
 const PROJECT = "demo-one-percent-better";
 const G = "g1";                                   // a group owned by "owner", with members "owner" and "amy"
+const CODE = "SUNDAY22";
 const pad = n => String(n).padStart(2, "0");
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const daysFromNow = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
 const TODAY = daysFromNow(0);
 const dayDoc = date => ({date, entries: [{id: "e1", area: "physical", activity: "gym", summary: "Push day at the gym", createdAt: Date.now()}]});
+
+// What the app writes to join: your membership and your spot, together.
+function join(uid, {spot = "3", code = CODE, gid = G, joinDay = TODAY, as = uid} = {}){
+  const f = db(as); const b = writeBatch(f);
+  b.set(doc(f, `groups/${gid}/members/${uid}`), {joinedAt: 3, joinDay, spot, code});
+  b.set(doc(f, `groups/${gid}/spots/${spot}`), {uid});
+  return b.commit();
+}
 
 let env;
 const db = uid => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore();
@@ -32,7 +41,10 @@ beforeEach(async () => {
   await env.clearStorage();
   await env.withSecurityRulesDisabled(async ctx => {
     const f = ctx.firestore();
-    await setDoc(doc(f, `groups/${G}`), {name: "Sunday Boys", ownerId: "owner", createdAt: 1});
+    await setDoc(doc(f, `groups/${G}`), {name: "Sunday Boys", ownerId: "owner", createdAt: 1, inviteCode: CODE});
+    await setDoc(doc(f, `invites/${CODE}`), {gid: G, name: "Sunday Boys", history: []});
+    await setDoc(doc(f, `groups/${G}/spots/1`), {uid: "owner"});
+    await setDoc(doc(f, `groups/${G}/spots/2`), {uid: "amy"});
     await setDoc(doc(f, `groups/${G}/settings/current`), {name: "Sunday Boys", history: [{cost: 10, mode: "flat", from: "2026-11-16", at: 1}]});
     await setDoc(doc(f, `groups/${G}/members/owner`), {joinedAt: 1, joinDay: "2026-11-01"});
     await setDoc(doc(f, `groups/${G}/members/amy`), {joinedAt: 2, joinDay: "2026-11-01"});
@@ -63,8 +75,11 @@ describe("groups and members", () => {
   it("lets you create a group and add yourself in one batch", async () => {
     const f = db("zed");
     const b = writeBatch(f);
-    b.set(doc(f, "groups/g2"), {name: "New crew", ownerId: "zed", createdAt: 2});
-    b.set(doc(f, "groups/g2/members/zed"), {joinedAt: 2, joinDay: TODAY});
+    b.set(doc(f, "groups/g2"), {name: "New crew", ownerId: "zed", createdAt: 2, inviteCode: "NEWCREW2"});
+    b.set(doc(f, "groups/g2/settings/current"), {name: "New crew", history: [{cost: 5, mode: "flat", from: TODAY, at: 2}]});
+    b.set(doc(f, "invites/NEWCREW2"), {gid: "g2", name: "New crew", history: []});
+    b.set(doc(f, "groups/g2/spots/1"), {uid: "zed"});
+    b.set(doc(f, "groups/g2/members/zed"), {joinedAt: 2, joinDay: TODAY, spot: "1", code: "NEWCREW2"});
     await assertSucceeds(b.commit());
     await assertSucceeds(getDoc(doc(f, "groups/g2")));
   });
@@ -76,11 +91,36 @@ describe("groups and members", () => {
     await assertFails(getDoc(doc(db("zed"), `groups/${G}/logs/amy/days/${TODAY}`)));
     await assertSucceeds(getDoc(doc(db("amy"), `groups/${G}`)));
   });
-  it("doesn't let you join a group by writing a member doc yourself", async () => {
-    await assertFails(setDoc(doc(db("zed"), `groups/${G}/members/zed`), {joinedAt: 3, joinDay: TODAY}));
+  it("lets you join with the code and an open spot, then see the group", async () => {
+    await assertSucceeds(join("zed"));
+    await assertSucceeds(getDoc(doc(db("zed"), `groups/${G}`)));
   });
-  it("doesn't let the creator add other people directly, past the invite function's 6-person check", async () => {
-    await assertFails(setDoc(doc(db("owner"), `groups/${G}/members/zed`), {joinedAt: 3, joinDay: TODAY}));
+  it("needs a real code for this group", async () => {
+    await assertFails(join("zed", {code: "WRONG222"}));
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), "invites/OTHER222"), {gid: "g9", name: "Other", history: []}));
+    await assertFails(join("zed", {code: "OTHER222"}));
+  });
+  it("stops a 7th person, and anyone taking a spot that's already held", async () => {
+    await assertFails(join("zed", {spot: "2"}));
+    for (const [i, id] of ["p3", "p4", "p5", "p6"].entries()) await assertSucceeds(join(id, {spot: String(i + 3)}));
+    await assertFails(join("zed", {spot: "6"}));
+    await assertFails(join("zed", {spot: "7"}));
+  });
+  it("doesn't let you skip the spot, take a second one, or join as someone else", async () => {
+    await assertFails(setDoc(doc(db("zed"), `groups/${G}/members/zed`), {joinedAt: 3, joinDay: TODAY, spot: "3", code: CODE}));
+    await assertFails(setDoc(doc(db("zed"), `groups/${G}/spots/3`), {uid: "zed"}));
+    await assertFails(setDoc(doc(db("amy"), `groups/${G}/spots/3`), {uid: "amy"}));
+    await assertFails(join("zed", {as: "owner"}));
+  });
+  it("doesn't let you backdate when you joined", async () => {
+    await assertFails(join("zed", {joinDay: daysFromNow(-10)}));
+  });
+  it("lets you look up a code but not list them, and only a group's creator can make one for it", async () => {
+    await assertSucceeds(getDoc(doc(db("zed"), `invites/${CODE}`)));
+    await assertFails(getDoc(doc(db(null), `invites/${CODE}`)));
+    await assertFails(getDocs(collection(db("zed"), "invites")));
+    await assertFails(setDoc(doc(db("zed"), "invites/MYCODE22"), {gid: G, name: "Sneaky", history: []}));
+    await assertFails(updateDoc(doc(db("owner"), `invites/${CODE}`), {gid: "g9"}));
   });
   it("doesn't let anyone change or remove a membership", async () => {
     await assertFails(updateDoc(doc(db("amy"), `groups/${G}/members/amy`), {joinDay: "2020-01-01"}));
@@ -119,6 +159,13 @@ describe("check-offs", () => {
   it("rejects a day saved under the wrong date or with unknown fields", async () => {
     await assertFails(setDoc(doc(db("owner"), `groups/${G}/logs/owner/days/${TODAY}`), dayDoc(daysFromNow(-1))));
     await assertFails(setDoc(doc(db("owner"), `groups/${G}/logs/owner/days/${TODAY}`), {...dayDoc(TODAY), counted: 99}));
+  });
+  it("keeps the text of private check-offs readable only by you", async () => {
+    const path = `groups/${G}/logs/amy/private/${TODAY}`;
+    await assertSucceeds(setDoc(doc(db("amy"), path), {date: TODAY, entries: {e1: {summary: "Something personal"}}}));
+    await assertSucceeds(getDoc(doc(db("amy"), path)));
+    await assertFails(getDoc(doc(db("owner"), path)));
+    await assertFails(getDocs(collection(db("owner"), `groups/${G}/logs/amy/private`)));
   });
   it("doesn't let people outside the group write to it", async () => {
     await assertFails(setDoc(doc(db("zed"), `groups/${G}/logs/zed/days/${TODAY}`), dayDoc(TODAY)));

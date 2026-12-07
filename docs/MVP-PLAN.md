@@ -29,8 +29,7 @@ Phone (home-screen web app)                         Firebase
 │ rules.js    goals, caps, ...  │        │ Firestore  groups, logs, votes ... │
 │ store.js    Firebase calls    │        │ Storage    check-off + proof photos│
 │ sw.js       offline + push    │◄───────│ Messaging  push to the phone       │
-└──────────────────────────────┘        │ Functions  nudges, deadlines,      │
-                                        │            invite codes            │
+└──────────────────────────────┘        │ Functions  nudges, deadlines       │
                                         └───────────────────────────────────┘
 ```
 
@@ -46,14 +45,18 @@ Each group holds the trial's data, so `store.js` mirrors the paths the trial alr
 users/{uid}                          name, photo, timezone, push tokens
 groups/{gid}                         name, ownerId, inviteCode
 groups/{gid}/settings/current        stakes history              creator writes
-groups/{gid}/members/{uid}           joinedAt, joinDay           joins go through the invite function
+groups/{gid}/members/{uid}           joinedAt, joinDay           you add yourself, with the invite code and an open spot
+groups/{gid}/spots/{1-6}             who holds each of the 6 spots
+invites/{code}                       group name and stakes, shown before joining
 groups/{gid}/logs/{uid}/days/{date}  entries, picks              you write your own
+groups/{gid}/logs/{uid}/private/{date}  text of private check-offs, only you can read it
+groups/{gid}/proofs/{uid}            Cap proofs, kept apart because proof can be due after a day locks
 groups/{gid}/votes/{uid}             caps, pass votes, reactions, comments, nudges, roasts
 groups/{gid}/passes/{uid}            pass requests
 groups/{gid}/paid/{uid}              payments you've received
 ```
 
-Security rules: only members can read a group. Everyone writes only their own docs, and only the creator writes settings. A day can't be changed after its 24-hour window closes, which the rules check on the server as well as in the app. The invite function refuses a 7th member.
+Security rules: only members can read a group. Everyone writes only their own docs, and only the creator writes settings. A day can't be changed after its 24-hour window closes, which the rules check on the server as well as in the app. Each group has 6 numbered spots and joining claims an empty one, so a 7th person can't get in. This is done in the rules rather than a Cloud Function, so invites work on Firebase's free plan.
 
 ## Build steps
 
