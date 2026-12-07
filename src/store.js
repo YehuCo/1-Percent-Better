@@ -2,7 +2,7 @@
    firestore.rules holds the same rules on the server. */
 
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink } from "firebase/auth";
-import { doc, collection, getDoc, setDoc, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence } from "firebase/firestore";
+import { doc, collection, getDoc, setDoc, onSnapshot, writeBatch, runTransaction, terminate, clearIndexedDbPersistence, waitForPendingWrites } from "firebase/firestore";
 import { auth, fs } from "./firebase.js";
 import { setRulesState, todayStr, ymd, addDays, blockStart, key3, MAX_GROUP } from "./rules.js";
 
@@ -56,6 +56,8 @@ async function finishLink(email, link = location.href){
   ls.set(EMAIL_KEY, ""); history.replaceState(null, "", "/");
 }
 async function logOut(){
+  // Signing out clears this phone's copy, so anything checked off offline has to reach the server first.
+  await Promise.race([waitForPendingWrites(fs), new Promise((_, no) => setTimeout(() => no({code: "opb/unsent"}), 5000))]);
   await signOut(auth);
   stopAll();
   // Don't leave the group's data on a shared phone.

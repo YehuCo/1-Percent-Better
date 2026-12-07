@@ -15,6 +15,7 @@ const ERRORS = {
   "auth/quota-exceeded": "Too many sign-in emails were sent today. Use Google, or try again tomorrow.",
   "auth/operation-not-allowed": "This way of signing in isn't turned on yet.",
   "auth/invalid-action-code": "That link has expired or was already used. Send a new one.",
+  "opb/unsent": "Connect to the internet, then sign out.",
   "opb/not-a-link": "That isn't the sign-in link. Copy the whole link from the email.",
   "auth/network-request-failed": "No connection. Check your internet and try again.",
 };
@@ -59,8 +60,8 @@ const SCREENS = {
     const head = `<div class="seg gate-seg"><button type="button" id="gTabJoin" style="--c:var(--accent)" aria-pressed="${tab === "join"}">Join a group</button><button type="button" id="gTabNew" style="--c:var(--accent)" aria-pressed="${tab === "new"}">Create a group</button></div>`;
     const foot = `${err}<p class="gate-foot">Signed in as ${deps.esc(accountEmail())} <button class="icon-btn" id="gOut">Sign out</button></p>`;
     if (tab === "new") return `${head}<p class="gate-sub">Up to ${MAX_GROUP} friends. Everyone sees these stakes before they join.</p>${deps.settingsForm({name: "", cost: 10, mode: "flat"}, "Create group")}${foot}`;
-    if (invite) return `${head}<div class="card"><h3>${deps.esc(invite.name)}</h3><div class="stakes"><span>Miss a week: get clowned</span><span>Miss a block: ${deps.esc(stakesOf(invite))}</span></div>
-      <p>Your first goal is one check-off for each day left in this two-week block, starting tomorrow. Miss it and you pay. You can collect from others from your first full block.</p></div>
+    if (invite) return `${head}<div class="card"><h3>${deps.esc(invite.name)}</h3><div class="stakes"><span>Miss a week: get clowned</span><span>Miss two weeks: ${deps.esc(stakesOf(invite))}</span></div>
+      <p>Your first goal is one check-off for each day left in these two weeks, starting tomorrow. Miss it and you pay. You can collect from others from your first full two weeks.</p></div>
       <button class="btn gate-wide" id="gJoin" style="margin-top:14px">Join the group</button><button class="icon-btn" id="gOther">Use a different code</button>${foot}`;
     return `${head}<form id="gCode"><div class="field"><label for="gCd">Invite code</label><input id="gCd" class="num" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" required value="${deps.esc(savedCode())}" placeholder="8 letters and numbers"></div><button class="btn gate-wide" type="submit">Find group</button></form>${foot}`;
   },

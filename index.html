@@ -9,6 +9,15 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="1% Better">
 <title>1% Better</title>
+<script>
+/* Runs before anything is drawn, so a chosen light or dark theme doesn't flash the other one first. */
+window.applyTheme = function(t){
+  var r = document.documentElement, m = document.querySelectorAll('meta[name="theme-color"]');
+  if (t === "light" || t === "dark") r.dataset.theme = t; else delete r.dataset.theme;
+  m[0].content = t === "dark" ? "#101512" : "#F3F5F2"; m[1].content = t === "light" ? "#F3F5F2" : "#101512";
+};
+try { window.applyTheme(localStorage.getItem("opb.theme")); } catch (e) {}
+</script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -22,7 +31,8 @@
       <div class="eyebrow" id="todayLabel">Today</div>
       <h1>1<span>%</span> Better</h1>
     </div>
-    <div class="streak"><b class="num" id="streakN">0</b><span id="streakLbl">weeks hit in a row</span></div>
+    <div class="top-r"><div class="streak" id="streak"><b class="num" id="streakN">0</b><span id="streakLbl"></span></div>
+      <button class="gear" id="gear" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button></div>
   </header>
 
   <main id="gate" class="gate"></main>
@@ -60,7 +70,7 @@
     <div class="jar-card" id="jarCard">
       <canvas id="jarCanvas"></canvas>
       <div class="jar-top">
-        <div class="kick" id="jarKick">On the line this block</div>
+        <div class="kick" id="jarKick">On the line</div>
         <div class="amt num" id="jarAmt">$0</div>
         <div class="sub2" id="jarSub"></div>
       </div>
@@ -94,14 +104,14 @@
   </div>
 </nav>
 
-<button class="fab" id="fab" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Check off</button>
+<button class="fab" id="fab" type="button" aria-label="Check off" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Check off</span></button>
 
 <dialog id="sheet">
   <form class="sheet" id="logForm" method="dialog" novalidate>
     <h2 id="sheetTitle">Check off</h2>
     <p class="sub">Did it make you 1% better? Then it counts.</p>
     <div class="field"><label>Category</label><div class="seg" id="areaSeg"></div></div>
-    <div class="field"><label for="fActivity">What did you do?</label><select id="fActivity"></select></div>
+    <div class="field"><label id="actLabel">What did you do?</label><div class="seg" id="actSeg" role="group" aria-labelledby="actLabel"></div><select id="fActivity" hidden></select></div>
     <div class="field" id="otherField" hidden><label for="fOther">Write your own</label><input id="fOther" autocomplete="off" placeholder="e.g. Cold plunge"></div>
     <div class="field"><label for="fSummary">One sentence about it</label><textarea id="fSummary" style="min-height:70px"></textarea><div class="help"><span class="count no" id="sumCount"></span></div></div>
     <div class="field"><label for="fDetail" id="fDetailLabel">Detail <span style="font-weight:400;color:var(--muted)">(optional)</span></label><input id="fDetail" autocomplete="off"></div>
@@ -141,6 +151,7 @@
 
 <dialog id="catSheet" aria-labelledby="csTitle"><div class="sheet day-sheet" id="csBody"></div></dialog>
 <dialog id="daySheet" aria-labelledby="dsTitle"><div class="sheet day-sheet" id="dsBody"></div></dialog>
+<dialog id="setSheet" aria-labelledby="setTitle"><div class="sheet day-sheet" id="setBody"></div></dialog>
 <dialog id="installSheet" aria-labelledby="installTitle"><div class="sheet"><h2 id="installTitle">Add to your home screen</h2><ol class="steps" id="installSteps"></ol><button type="button" class="btn gate-wide" id="installClose">Got it</button></div></dialog>
 <dialog id="lightbox"><img id="lbImg" alt=""><div class="cap" id="lbCap"></div></dialog>
 <div class="toast" id="toast" hidden></div>

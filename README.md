@@ -36,6 +36,7 @@ Then open http://localhost:5174. This runs against Firebase's local emulators (n
 | `src/store.js` | Signing in, groups, and loading and saving data in Firebase |
 | `src/firebase.js` | Connects to the Firebase project, or to the local emulators |
 | `src/gate.js` | The screens before the app opens: sign in, name, create or join a group |
+| `src/settings.js` | The settings page: name, group, appearance, how it works, sign out |
 | `src/install.js` | The "Add to Home Screen" card and guide |
 | `public/` | App icons, the web app manifest, and `sw.js`, which opens the app offline (production builds only) |
 | `src/app.js` | Screens, sheets, the example group and startup |

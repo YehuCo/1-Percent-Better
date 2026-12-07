@@ -6,9 +6,10 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/700.css";
 import "./styles.css";
 import { AREAS, AREA, actOf, labelOf, MIN_WORDS, MAX_GROUP, DAILY, ymd, parse, addDays, monday, blockStart, todayStr, daysBetween, fmtLong, fmtShort, fmtDow, fmtWhen, dayCloseTs, words, uid, money, listAnd, entriesOf, memberIds, isMember, others, key3, pickedIds, dayLocked, openDays, capInfo, passInfo, countsIn, weekStatus, blockStatus, costFor, costText, oweFor, clownInfo, weeksStreak, computeBlocks, isPaid } from "./rules.js";
-import { blank, mode, S, phase, isOwner, inviteCode, photosOn, connectUI, initStore, logOut, inviteLink, accountEmail, myLogs, myVotes, persistDay, saveProof, saveVotes, savePasses, savePaid, uploadPhoto, saveSettings, enterDemo, exitDemo } from "./store.js";
+import { blank, mode, S, inviteCode, photosOn, connectUI, initStore, inviteLink, myLogs, myVotes, persistDay, saveProof, saveVotes, savePasses, savePaid, uploadPhoto, enterDemo, exitDemo } from "./store.js";
 import { renderGate, closeGate } from "./gate.js";
-import { initInstall, renderInstall, openInstall, canInstall } from "./install.js";
+import { initInstall, renderInstall } from "./install.js";
+import { openSettings } from "./settings.js";
 
 /* ================= helpers ================= */
 
@@ -80,6 +81,14 @@ function setView(v){
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setView(b.dataset.view));
 
 $("fab").onclick = () => openSheet({});
+$("gear").onclick = () => openSettings({esc, toast, settingsForm, shareInvite, stopDemo, refresh: renderAll});
+// Shrink the Check off button to a circle while you're reading further down, so it covers less.
+addEventListener("scroll", () => $("fab").classList.toggle("small", scrollY > 120), {passive: true});
+
+// Days and weeks close at midnight, which reads as the wrong day ("Wed 12:00 AM"), so name the day that ends.
+const closeDay = date => new Date(dayCloseTs(date) - 6e4).toLocaleDateString(undefined, {weekday: "long"});
+// Check-offs that move a goal forward. Going past a category's target doesn't.
+const toward = st => AREAS.reduce((n, a) => n + Math.min(st.c[a.id], st.targets[a.id]), 0);
 
 // The Check off button floats over the screens where you'd log something, when there's a day still open.
 
@@ -97,7 +106,7 @@ function renderAll(){
   closeGate();
   renderChrome();
   $("todayLabel").textContent = fmtLong(todayStr());
-  $("streakN").textContent = weeksStreak(S.me);
+  const run = weeksStreak(S.me); $("streak").hidden = !run; $("streakN").textContent = run; $("streakLbl").textContent = run === 1 ? "week hit" : "weeks in a row";
   if (view === "today") renderToday();
   if (view === "calendar") renderCalendar();
   if (view === "group") renderGroup();
@@ -131,8 +140,6 @@ function entryHTML(e, date, who, opts = {}){
   if (ci) badges.push(({needproof:`<span class="badge bad">Capped · proof due ${esc(fmtWhen(ci.deadline))}</span>`, expired:`<span class="badge bad">No proof · doesn't count</span>`, proven:`<span class="badge ok">Proof posted</span>`})[ci.status] || (ci.n ? `<span class="badge warn">${ci.n} of ${ci.need} cap calls</span>` : ""));
   const photos = [!hidden && e.photo && {p:e.photo, cap:"Photo"}, e.proof && e.proof.photo && {p:e.proof.photo, cap:"Proof"}].filter(Boolean);
   let vote = "";
-  if (ci && !mine && meIn && ci.windowOpen) vote = `<div class="vote-row"><button class="chipbtn cap" aria-pressed="${ci.mine}" data-cap="${esc(ci.key)}">${ci.mine ? "You called cap" : "Call cap"}</button><span>${ci.n} of ${ci.need} needed</span></div>`;
-  if (ci && !mine && meIn && !ci.cappable && !opts.compact) vote = `<div class="vote-row"><span>Prayer, silence and self-reflection can't be capped.</span></div>`;
   if (ci && mine && ci.status === "needproof") vote = `<div class="vote-row"><button class="btn" style="padding:7px 12px;font-size:13px" data-proof="${esc(e.id)}" data-date="${esc(date)}">Add proof</button><span>Due ${esc(fmtWhen(ci.deadline))}, or this won't count.</span></div>`;
   let social = "";
   if (inGroup) {
@@ -142,7 +149,8 @@ function entryHTML(e, date, who, opts = {}){
     const canReact = !mine && meIn;
     const shown = REACTS.filter(r => canReact || counts[r]);
     social = `<div class="social">${shown.map(r => `<button class="react ${myR===r?"on":""}" data-react="${esc(k)}" data-r="${r}" ${canReact?"":"disabled"} aria-label="React ${r}">${r}${counts[r]?`<span class="num">${counts[r]}</span>`:""}</button>`).join("")}
-      ${meIn ? `<button class="react cmt-btn" data-cmtopen="${esc(k)}">Comment${comments.length?` <span class="num">${comments.length}</span>`:""}</button>` : ""}</div>
+      ${meIn ? `<button class="react cmt-btn" data-cmtopen="${esc(k)}" aria-label="Comment">💬${comments.length?` <span class="num">${comments.length}</span>`:""}</button>` : ""}
+      ${ci && !mine && meIn && ci.windowOpen ? `<button class="react cmt-btn cap-btn ${ci.mine?"on":""}" aria-pressed="${ci.mine}" data-cap="${esc(ci.key)}">🧢 Cap${ci.n ? ` <span class="num">${ci.n}/${ci.need}</span>` : ""}</button>` : ""}</div>
       ${comments.length ? `<ul class="cmts">${comments.map(c => `<li><b>${esc(nameOf(c.by))}</b> ${esc(c.text)}</li>`).join("")}</ul>` : ""}
       <form class="cmt-form" data-cmtform="${esc(k)}" hidden><input maxlength="140" placeholder="Say something" aria-label="Comment"><button class="btn" type="submit">Send</button></form>`;
   }
@@ -153,7 +161,7 @@ function entryHTML(e, date, who, opts = {}){
       ${e.proof && e.proof.note ? `<div class="proofnote">${esc(e.proof.note)}</div>` : ""}
       ${photos.length && !opts.noThumbs ? `<div class="thumbs">${photos.map(x => `<button data-lb="${esc(photoURL(x.p))}" data-lbcap="${esc(x.cap)}"><img src="${esc(photoURL(x.p))}" alt="${esc(x.cap)}" loading="lazy"></button>`).join("")}</div>` : ""}
       ${vote}${social}</div>
-    <div class="acts">${editable ? `<button class="icon-btn" data-edit="${esc(e.id)}" data-date="${esc(date)}">Edit</button><button class="icon-btn danger" data-del="${esc(e.id)}" data-date="${esc(date)}">Delete</button>` : ""}</div>
+    ${editable ? `<div class="acts"><button class="icon-btn" data-edit="${esc(e.id)}" data-date="${esc(date)}">Edit</button><button class="icon-btn danger" data-del="${esc(e.id)}" data-date="${esc(date)}">Delete</button></div>` : ""}
   </article>`;
 }
 
@@ -191,7 +199,7 @@ function goalCard({title, sub, left, st, kind, gi}){
     rows.push({ok: atLo >= nPos, text: nPos === 5 ? `All 5 at least ${lo === 1 ? "once" : lo === 2 ? "twice" : lo + " times"}` : `${nPos} categories at least ${lo === 1 ? "once" : lo === 2 ? "twice" : lo+" times"}`, prog: `${Math.min(atLo, nPos)} of ${nPos}`});
     rows.push({ok: atHi >= nHi, text: `Any ${nHi} at least ${hi === 2 ? "twice" : hi + " times"}`, prog: `${Math.min(atHi, nHi)} of ${nHi}`});
   } else rows.push({ok: st.met, text: `${nPos === 5 ? "All 5" : nPos + " categories"} at least ${hi === 1 ? "once" : hi === 2 ? "twice" : hi+" times"}`, prog: `${Math.min(atLo,nPos)} of ${nPos}`});
-  rows.push({ok: st.total >= st.goalTotal, text: kind === "week" ? `${st.goalTotal} check-offs (2 a day max, so at least ${Math.ceil(st.goalTotal/2)} days)` : `${st.goalTotal} check-offs`, prog: `${Math.min(st.total, st.goalTotal)} of ${st.goalTotal}`});
+  rows.push({ok: st.total >= st.goalTotal, text: kind === "week" ? `${st.goalTotal} check-offs, on at least ${Math.ceil(st.goalTotal/2)} days` : `${st.goalTotal} check-offs`, prog: `${Math.min(st.total, st.goalTotal)} of ${st.goalTotal}`});
   const pct = Math.min(1, AREAS.reduce((s,a) => s + Math.min(st.c[a.id], st.targets[a.id]), 0) / Math.max(1, st.goalTotal));
   const needTxt = st.met ? "" : st.missing.map(m => `${m.a.name}${m.short > 1 ? ` ×${m.short}` : ""}`);
   const passNote = st.passes.granted ? ` · lowered by ${st.passes.granted} pass${st.passes.granted>1?"es":""}` : "";
@@ -204,7 +212,7 @@ function goalCard({title, sub, left, st, kind, gi}){
         ${todayAreas.has(a.id) ? `<i class="g-today"></i>` : ""}<span class="g-check">${done ? (tg > 1 ? `${tg}×` : "✓") : ""}</span>
         <span class="g-n num">${v}<small>/${tg}</small></span><span class="g-name">${a.name}</span></button>`; }).join("")}</div>
     <ul class="g-req">${rows.map(r => `<li class="${r.ok?"ok":""}"><span class="g-dot">${r.ok?"✓":""}</span><span class="g-text">${r.text}</span><span class="g-prog num">${r.prog}</span></li>`).join("")}</ul>
-    ${needTxt ? `<div class="need">Still need: <b>${esc(listAnd(needTxt))}</b>${kind === "block" ? `. ${esc(blockHint())}` : ""}</div>` : ""}
+    ${needTxt ? `<div class="need">Still need: <b>${esc(listAnd(needTxt))}</b>${kind === "block" && st.type === "full" ? `. ${esc(blockHint())}` : ""}</div>` : ""}
     ${kind === "block" ? moneyLine(st) : ""}
   </article>`;
 }
@@ -229,8 +237,8 @@ function renderToday(){
   goalDefs = [];
   let html = "";
   if (wst.req) { goalDefs.push({start: ws, n: 7, title:"This week"}); html += goalCard({title:"This week", sub:`Ends Sunday night · ${fmtShort(ws)} – ${fmtShort(addDays(ws,6))}`, left: 7 - daysBetween(ymd(ws), t), st: wst, kind:"week", gi: goalDefs.length-1}); }
-  if (bst.req) { goalDefs.push({start: bs, n: 14, title: bst.type === "pro" ? "Your first block" : "This two-week block"}); html += goalCard({title: bst.type === "pro" ? "Your first block (prorated)" : "This two-week block", sub: bst.type === "pro" ? `One check-off per day left · ends ${fmtShort(addDays(bs,13))}` : `Ends every second Sunday · ${fmtShort(bs)} – ${fmtShort(addDays(bs,13))}`, left: 14 - daysBetween(ymd(bs), t), st: bst, kind:"block", gi: goalDefs.length-1}); }
-  if (!html) html = `<div class="empty">You joined on the last day of a block, so your goals start tomorrow.</div>`;
+  if (bst.req) { goalDefs.push({start: bs, n: 14, title: bst.type === "pro" ? "Your first two weeks" : "These two weeks"}); html += goalCard({title: bst.type === "pro" ? "Your first two weeks" : "These two weeks", sub: bst.type === "pro" ? `One check-off for each day left · ends ${fmtDow(ymd(addDays(bs,13)))}` : `Ends Sunday night · ${fmtShort(bs)} – ${fmtShort(addDays(bs,13))}`, left: 14 - daysBetween(ymd(bs), t), st: bst, kind:"block", gi: goalDefs.length-1}); }
+  if (!html) html = `<div class="empty">You joined on the last day of these two weeks, so your goals start tomorrow.</div>`;
   $("goals").innerHTML = html;
   $("goals").querySelectorAll("[data-cat]").forEach(b => b.onclick = () => openCat(+b.dataset.goal, b.dataset.cat));
   renderNudges(wst);
@@ -247,6 +255,7 @@ function renderNudges(wst){
   proofDue().forEach(p => n.push(`<div class="nudge warn"><span class="ico">🧢</span><div>Your ${esc(AREA[p.e.area].name)} check-off from ${esc(fmtDow(p.d))} got capped. Add proof by ${esc(fmtWhen(p.ci.deadline))} or it won't count.<div><button class="btn go" data-proof="${esc(p.e.id)}" data-date="${esc(p.d)}">Add proof</button></div></div></div>`));
   const pv = pendingVotes();
   if (pv.length) { const r = pv[0]; n.push(`<div class="nudge"><span class="ico">🗳️</span><div>${pv.length === 1 ? `${esc(nameOf(r.id))} asked for a pass on ${esc(fmtDow(r.d))}. Voting closes ${esc(fmtWhen(r.i.closes))}.` : `${pv.length} pass requests need your vote. The first closes ${esc(fmtWhen(r.i.closes))}.`}<div><button class="btn ghost go" data-go="group">Vote</button></div></div></div>`); }
+  if (mode === "cloud" && memberIds().length === 1) n.push(`<div class="nudge"><span class="ico">👋</span><div>It's just you so far. Invite up to ${MAX_GROUP - 1} friends.<div><button class="btn go" data-share>Share invite</button></div></div></div>`);
   if (clown) n.push(`<div class="nudge clown"><span class="ico">🤡</span><div>You're clowned: you ${esc(clown.reasons.map(r => r.text).join(" and "))}. Hit this week's goal and it comes off.</div></div>`);
   if (wst.req && !wst.met && dow >= 3) { const left = 7 - dow; n.push(`<div class="nudge warn"><span class="ico">⏰</span><div>Still missing ${esc(listAnd(wst.missing.map(m => m.a.name)))}. ${left} day${left===1?"":"s"} left.</div></div>`); }
   const wk = ymd(monday(new Date()));
@@ -254,9 +263,10 @@ function renderNudges(wst){
   if (from.length) n.push(`<div class="nudge"><span class="ico">👉</span><div>${esc(listAnd(from.map(nameOf)))} nudged you. Get it done.</div></div>`);
   const t = todayStr(); const mine = Object.keys(S.passes[S.me]?.req || {}).map(d => passInfo(S.me, d)).filter(p => p && p.status === "pending");
   mine.forEach(p => n.push(`<div class="nudge"><span class="ico">🗳️</span><div>Your pass request is being voted on until ${esc(fmtWhen(p.closes))}: ${p.yes} yes, ${p.no} no.</div></div>`));
-  if (wst.req && wst.met) n.push(`<div class="nudge good"><span class="ico">🎉</span><div>Weekly goal hit. Keep going for the block.</div></div>`);
+  if (wst.req && wst.met) n.push(`<div class="nudge good"><span class="ico">🎉</span><div>Weekly goal hit. Keep going for the two-week goal.</div></div>`);
   $("nudges").innerHTML = n.join("");
   wire($("nudges"));
+  const si = $("nudges").querySelector("[data-share]"); if (si) si.onclick = shareInvite;
   $("nudges").querySelectorAll("[data-go]").forEach(b => b.onclick = () => setView(b.dataset.go));
 }
 
@@ -266,10 +276,10 @@ function renderPicks(){
   days.forEach(k => {
     const list = [...entriesOf(S.me, k)].sort((a,b) => (a.createdAt||0) - (b.createdAt||0)); const ids = pickedIds(S.me, k); const locked = dayLocked(S.me, k);
     if (k !== todayStr() && (locked || !list.length)) return;
-    if (k !== todayStr()) html += `<div class="cs-sub">Yesterday · open until ${esc(fmtWhen(dayCloseTs(k)))}</div>`;
+    if (k !== todayStr()) html += `<div class="cs-sub">Yesterday · open until the end of ${esc(closeDay(k))}</div>`;
     html += list.length ? `<div class="picks">${list.map(e => `<div class="pick" style="--c:var(--${e.area})"><span class="bar"></span><div style="min-width:0"><div class="t">${esc(AREA[e.area].name)} · ${esc(labelOf(e))}</div><div class="s">${esc(e.summary)}</div></div>
         <button class="chipbtn" aria-pressed="${ids.includes(e.id)}" data-pick="${esc(e.id)}" data-day="${k}" ${locked?"disabled":""}>${ids.includes(e.id) ? "Counts" : "Extra"}</button></div>`).join("")}</div>
-      <div class="lockrow"><span>${locked ? "Locked. These can't change now." : `${list.length > DAILY ? `Pick which ${DAILY} count. If you don't, your first ${DAILY} do.` : "Your first 2 check-offs count automatically."} Locks on its own ${esc(fmtWhen(dayCloseTs(k)))}.`}</span></div>`
+      <div class="lockrow"><span>${locked ? "Locked. These can't change now." : `${list.length > DAILY ? `Pick which ${DAILY} count. If you don't, your first ${DAILY} do.` : "Your first 2 check-offs count automatically."} You can change this until the end of ${esc(closeDay(k))}.`}</span></div>`
       : `<div class="empty">Nothing yet today. Tap <b>Check off</b> to log what you did.</div>`;
   });
   $("picksSec").innerHTML = html;
@@ -365,7 +375,7 @@ function renderDaySheet(){
     ${photos.length ? `<div class="hero-photos">${photos.map(x => `<button data-lb="${esc(photoURL(x.p))}" data-lbcap="${esc(x.tag)}"><img src="${esc(photoURL(x.p))}" alt="${esc(x.tag)}"><span class="tag">${esc(x.tag)}</span></button>`).join("")}</div>` : ""}
     <div class="entries">${list.length ? list.map(e => entryHTML(e, selDay, calWho, {noThumbs:true})).join("") : `<div class="empty">No ${esc(a.name)} this day.${open ? `<div><button class="btn ghost" id="dsLog">Check off ${esc(a.name)}</button></div>` : ""}</div>`}</div>
     ${list.length && open ? `<div style="margin-top:12px"><button class="btn ghost" id="dsLog">Add another</button></div>` : ""}
-    ${mine && selDay <= todayStr() ? `<p style="font-size:12.5px;color:var(--muted);margin-top:12px">${dayLocked(S.me, selDay) ? "This day is locked." : `Open until ${esc(fmtWhen(dayCloseTs(selDay)))}.`}</p>` : ""}`;
+    ${mine && selDay <= todayStr() ? `<p style="font-size:12.5px;color:var(--muted);margin-top:12px">${dayLocked(S.me, selDay) ? "This day is locked." : `Open until the end of ${esc(closeDay(selDay))}.`}</p>` : ""}`;
   wire($("dsBody"));
   $("dsBody").querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { dsArea = b.dataset.cat; renderDaySheet(); });
   $("dsClose").onclick = () => $("daySheet").close();
@@ -381,15 +391,14 @@ $("daySheet").addEventListener("click", e => { if (e.target === $("daySheet")) $
 
 function renderGroup(){
   const host = $("groupBody");
-  const ids = memberIds(); const me = S.me; const owner = isOwner || mode === "demo";
+  const ids = memberIds(); const me = S.me;
   const curC = costFor(blockStart(new Date())); const t = todayStr(); const dow = (new Date().getDay()+6)%7;
   let html = "";
   const full = ids.length >= MAX_GROUP;
   html += `<section><div class="card"><div class="spread"><h3 style="font-family:var(--f-display);font-size:20px">${esc(S.settings.name || "Our group")}</h3><span class="badge muted">${ids.length} of ${MAX_GROUP}</span></div>
-    <div class="stakes"><span>Miss a week: get clowned</span><span>Miss a block: ${esc(costText(curC))}</span></div>
+    <div class="stakes"><span>Miss a week: get clowned</span><span>Miss two weeks: ${esc(costText(curC))}</span></div>
     ${isMember(me) ? `<div style="margin-top:12px"><button class="btn ghost" id="passBtn" style="padding:8px 14px;font-size:13.5px" >Request a pass</button></div>` : ""}
     ${mode === "cloud" && !full ? `<div class="invite"><div><span class="help">Invite code</span><b class="num">${esc(inviteCode)}</b></div><button class="btn" id="shareBtn">Share invite</button></div>` : ""}
-    ${owner ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;font-size:14px">Change stakes</summary><p>Changes show in the feed and start with the next two-week block.</p>${settingsForm({name:S.settings.name, cost: curC.cost, mode: curC.mode}, "Save for next block")}</details>` : ""}
   </div></section>`;
   // pass requests and the card each one is shown as
   const reqs = ids.flatMap(id => Object.keys(S.passes[id]?.req || {}).map(d => ({id, d, i: passInfo(id, d)}))).filter(r => r.d >= ymd(addDays(new Date(), -14))).sort((a,b) => (a.i.status === "pending" ? 0 : 1) - (b.i.status === "pending" ? 0 : 1) || b.d.localeCompare(a.d));
@@ -408,11 +417,11 @@ function renderGroup(){
     html += ids.map(id => {
       const w = weekStatus(id, monday(new Date())); const b = blockStatus(id, blockStart(new Date())); const cl = clownInfo(id);
       const atRisk = w.req && !w.met && dow >= 5;
-      let st = !w.req ? (b.req ? `<span class="badge muted">Prorated block · ${b.total}/${b.goalTotal}</span>` : `<span class="badge muted">Starts tomorrow</span>`)
-        : w.met ? `<span class="badge ok">Week hit</span>` : atRisk ? `<span class="badge bad">At risk</span>` : `<span class="badge warn">${w.total} of ${w.goalTotal}</span>`;
+      let st = !w.req ? (b.req ? `<span class="badge muted">${b.met ? "Goal hit" : `${toward(b)} of ${b.goalTotal}`}</span>` : `<span class="badge muted">Starts tomorrow</span>`)
+        : w.met ? `<span class="badge ok">Week hit</span>` : atRisk ? `<span class="badge bad">At risk</span>` : `<span class="badge warn">${toward(w)} of ${w.goalTotal}</span>`;
       const nk = `${id}|${ymd(monday(new Date()))}`; const nudged = !!S.votes[me]?.nudge?.[nk];
       const roasts = cl ? memberIds().flatMap(v => (S.votes[v]?.roast?.[`${id}|${cl.key}`] || []).map(r => ({...r, by:v}))) : [];
-      return `<div class="board-row"><div><div class="nm">${cl ? "🤡 " : ""}${esc(nameOf(id))}</div><div class="sub">${weeksStreak(id)} weeks hit in a row · block ${b.req ? `${b.total}/${b.goalTotal}` : "–"}${cl ? ` · ${esc(cl.reasons[0].text)}` : ""}</div></div>
+      return `<div class="board-row"><div><div class="nm">${cl ? "🤡 " : ""}${esc(nameOf(id))}</div><div class="sub">${!w.req ? "First two weeks" : `Two weeks: ${toward(b)} of ${b.goalTotal}`}${weeksStreak(id) ? ` · ${weeksStreak(id)} in a row` : ""}${cl ? ` · ${esc(cl.reasons[0].text)}` : ""}</div></div>
         <div class="row" style="justify-content:flex-end">${st}${atRisk && id !== me && isMember(me) ? `<button class="chipbtn" data-nudge="${esc(nk)}" aria-pressed="${nudged}" >${nudged ? "Nudged" : "Nudge"}</button>` : ""}</div>
         ${cl ? `<div class="roasts">${roasts.length ? `<ul>${roasts.map(r => `<li><b>${esc(nameOf(r.by))}:</b> ${esc(r.text)}</li>`).join("")}</ul>` : ""}${id !== me && isMember(me) ? `<form class="cmt-form" data-roast="${esc(`${id}|${cl.key}`)}"><input maxlength="100" placeholder="Leave a roast caption" aria-label="Roast caption"><button class="btn" type="submit">Roast</button></form>` : ""}</div>` : ""}</div>`;
     }).join("");
@@ -425,18 +434,15 @@ function renderGroup(){
   html += `<section><div class="sec-head"><h2>Passes</h2><span class="eyebrow">Last 14 days</span></div>`;
   html += rest.length ? `<div class="entries">${rest.map(passCard).join("")}</div>` : `<div class="empty">${needVote.length ? "No other pass requests" : "No pass requests"} in the last two weeks.</div>`;
   html += `</section>`;
-  if (mode === "cloud") html += `<p class="gate-foot">Signed in as ${esc(accountEmail())} <button class="icon-btn" id="outBtn">Sign out</button>${canInstall() ? `<button class="icon-btn" id="instBtn">Add to home screen</button>` : ""}</p>`;
   host.innerHTML = html;
-  wire(host); wireSettings();
+  wire(host);
   const sb = $("shareBtn"); if (sb) sb.onclick = shareInvite;
-  const ib = $("instBtn"); if (ib) ib.onclick = openInstall;
-  const ob = $("outBtn"); if (ob) ob.onclick = () => { ob.disabled = true; ob.textContent = "Signing out…"; logOut(); };
   const pb = $("passBtn"); if (pb) pb.onclick = openPass;
   host.querySelectorAll("[data-nudge]").forEach(b => b.onclick = () => { const v = myVotes(); v.nudge ||= {}; if (v.nudge[b.dataset.nudge]) return; v.nudge[b.dataset.nudge] = Date.now(); saveVotes(); renderAll(); toast("Nudge sent"); });
   host.querySelectorAll("[data-roast]").forEach(f => f.onsubmit = ev => { ev.preventDefault(); const text = f.querySelector("input").value.trim(); if (!text) return; const v = myVotes(); v.roast ||= {}; (v.roast[f.dataset.roast] ||= []).push({text: text.slice(0,100), at: Date.now()}); saveVotes(); renderAll(); });
 }
 
-let feedLimit = 30;
+let feedLimit = 12;
 
 function feedHTML(){
   const ids = memberIds(); const since = ymd(addDays(new Date(), -13)); const t = todayStr(); const items = [];
@@ -448,33 +454,21 @@ function feedHTML(){
   const clowns = ids.filter(id => { const w = weekStatus(id, lw); return w.req && w.missed; });
   if (clowns.length) items.push({at: closeTs + 1, html: `<div class="feed-note"><div class="when">Week of ${fmtShort(lw)} closed</div>🤡 <b>${esc(listAnd(clowns.map(nameOf)))}</b> missed the weekly goal. Roasts are open on the board.</div>`});
   ids.forEach(id => Object.entries(S.passes[id]?.req || {}).forEach(([d, r]) => { if ((r.at||0) >= parse(since).getTime()) items.push({at: r.at, html: `<div class="feed-note"><div class="when">${esc(fmtWhen(r.at))}</div>🗳️ <b>${esc(nameOf(id))}</b> asked for a pass on ${esc(fmtDow(d))}: “${esc(r.reason)}”</div>`}); }));
-  (S.settings?.history || []).slice(1).forEach(h => { if ((h.at||0) >= parse(since).getTime()) items.push({at: h.at, html: `<div class="feed-note"><div class="when">${esc(fmtWhen(h.at))}</div>⚙️ Stakes change to <b>${esc(costText(h))}</b> starting the block of ${esc(fmtShort(h.from))}.</div>`}); });
+  (S.settings?.history || []).slice(1).forEach(h => { if ((h.at||0) >= parse(since).getTime()) items.push({at: h.at, html: `<div class="feed-note"><div class="when">${esc(fmtWhen(h.at))}</div>⚙️ Stakes change to <b>${esc(costText(h))}</b> starting ${esc(fmtShort(h.from))}.</div>`}); });
   ids.forEach(id => { if (S.members[id].joinedAt >= parse(since).getTime()) items.push({at: S.members[id].joinedAt, html: `<div class="feed-note"><div class="when">${esc(fmtWhen(S.members[id].joinedAt))}</div>👋 <b>${esc(nameOf(id))}</b> joined the group.</div>`}); });
   items.sort((a,b) => b.at - a.at);
   if (!items.length) return `<div class="empty">Nothing yet. Check-offs from everyone in the group show up here.</div>`;
   return items.slice(0, feedLimit).map(x => x.html).join("") + (items.length > feedLimit ? `<button class="btn ghost" id="moreFeed">Show more</button>` : "");
 }
 
-document.addEventListener("click", e => { if (e.target.closest("#moreFeed")) { feedLimit += 30; renderGroup(); } });
+document.addEventListener("click", e => { if (e.target.closest("#moreFeed")) { feedLimit += 20; renderGroup(); } });
 
 function settingsForm(v, label){
   return `<div class="settings-grid" style="margin-top:12px">
     <div class="field" style="grid-column:1/-1"><label for="sName">Group name</label><input id="sName" value="${esc(v.name)}" placeholder="e.g. Sunday Boys"></div>
     <div class="field"><label for="sCost">Cost of a miss ($)</label><input id="sCost" type="number" min="0" step="1" value="${esc(v.cost)}"><span class="help">$0 means clowning only</span></div>
-    <div class="field"><label for="sMode">Charged</label><select id="sMode"><option value="flat" ${v.mode==="flat"?"selected":""}>Flat per missed block</option><option value="per" ${v.mode==="per"?"selected":""}>Per category missed</option></select></div>
+    <div class="field"><label for="sMode">Charged</label><select id="sMode"><option value="flat" ${v.mode==="flat"?"selected":""}>One flat amount</option><option value="per" ${v.mode==="per"?"selected":""}>Per category missed</option></select></div>
   </div><div style="margin-top:10px"><button class="btn" id="saveSettings">${label}</button></div>`;
-}
-
-function wireSettings(){
-  const b = $("saveSettings"); if (!b) return;
-  b.onclick = async () => {
-    const entry = {cost: Math.max(0, +$("sCost").value || 0), mode: $("sMode").value, at: Date.now(), from: ymd(addDays(blockStart(new Date()), 14))};
-    const history = S.settings.history.filter(h => h.from !== entry.from);
-    const next = {name: $("sName").value.trim().slice(0, 40) || "Our group", history: [...history, entry]};
-    b.disabled = true;
-    if (await saveSettings(next)) { S.settings = next; toast("Saved. Starts next block."); }
-    renderAll();
-  };
 }
 
 async function shareInvite(){
@@ -529,13 +523,15 @@ function setArea(id, actId){
   setActivity();
 }
 
-function setActivity(){ $("otherField").hidden = $("fActivity").value !== "other"; validate(); }
+function setActivity(){ $("actSeg").innerHTML = AREA[curArea].acts.map(x => `<button type="button" style="--c:var(--${curArea})" data-act="${x.id}" aria-pressed="${x.id === $("fActivity").value}">${esc(x.label)}</button>`).join("");
+  $("actSeg").querySelectorAll("button").forEach(b => b.onclick = () => { $("fActivity").value = b.dataset.act; setActivity(); if (b.dataset.act === "other") $("fOther").focus(); });
+  $("otherField").hidden = $("fActivity").value !== "other"; validate(); }
 
 $("fActivity").onchange = setActivity;
 
 function validate(){
   const w = words($("fSummary").value); const sc = $("sumCount");
-  sc.className = "count " + (w >= MIN_WORDS ? "ok" : "no"); sc.textContent = w >= MIN_WORDS ? "✓ Good" : `${MIN_WORDS - w} more word${MIN_WORDS-w===1?"":"s"}`;
+  sc.className = "count " + (w >= MIN_WORDS ? "ok" : w ? "no" : ""); sc.textContent = w >= MIN_WORDS ? "✓ Good" : w ? `${MIN_WORDS - w} more word${MIN_WORDS-w===1?"":"s"}` : `At least ${MIN_WORDS} words`;
   const ok = w >= MIN_WORDS && !($("fActivity").value === "other" && !$("fOther").value.trim()) && !dayLocked(S.me, curDay);
   $("saveBtn").disabled = !ok; return ok;
 }
@@ -551,7 +547,8 @@ function renderDayPick(){
   if (!days.includes(curDay)) curDay = days[0] || todayStr();
   $("dayPick").innerHTML = days.map(d => `<button type="button" class="chipbtn" aria-pressed="${d===curDay}" data-d="${d}">${d === todayStr() ? "Today" : "Yesterday"}</button>`).join("");
   $("dayPick").querySelectorAll("[data-d]").forEach(b => b.onclick = () => { curDay = b.dataset.d; renderDayPick(); validate(); });
-  $("dayHelp").textContent = curDay === todayStr() ? "You have until the end of tomorrow to log today, unless the week closes first." : `Yesterday is open until ${fmtWhen(dayCloseTs(curDay))}.`;
+  $("dayField").hidden = !!editing || days.length < 2;
+  $("dayHelp").textContent = `Open until the end of ${closeDay(curDay)}.`;
 }
 
 function openSheet({area, date, entry} = {}){
@@ -640,26 +637,26 @@ function renderPot(){
   const rows = cur ? cur.parts.map(id => ({id, st: blockStatus(id, cur.bs)})) : [];
   const onLine = rows.filter(r => !r.st.met).reduce((s, r) => s + oweFor(c, r.st.missedCats), 0);
   const settled = M.transfers.reduce((s,t) => s + t.amount, 0);
-  $("jarSub").textContent = cur ? `If the block ended now · ${costText(c)}` : "";
-  $("jarStats").innerHTML = `<span><b>${money(settled)}</b>paid out so far</span><span><b>${rows.length}</b>in this block</span><span><b>${cur ? 14 - daysBetween(ymd(cur.bs), todayStr()) : 0}</b>days left</span>`;
+  $("jarSub").textContent = cur ? `If it ended today · ${costText(c)}` : "";
+  $("jarStats").innerHTML = `<span><b>${money(settled)}</b>paid out so far</span><span><b>${rows.length}</b>playing</span><span><b>${cur ? 14 - daysBetween(ymd(cur.bs), todayStr()) : 0}</b>days left</span>`;
   countTo(onLine); if (lastTotal !== null && onLine > lastTotal) jarBurst(10); lastTotal = onLine; startJar(onLine);
   let html = "";
   if (cur) {
-    html += `<section><div class="sec-head"><h2>This block</h2><span class="eyebrow">${fmtShort(cur.bs)}–${fmtShort(cur.be)}</span></div><div class="card">`;
-    html += rows.length ? rows.map(r => `<div class="mrow"><div><span class="who">${esc(nameOf(r.id))}</span> <span style="color:var(--muted);font-size:12.5px">· ${r.st.total} of ${r.st.goalTotal}${r.st.type === "pro" ? " · prorated" : ""}</span></div>
-        <span class="badge ${r.st.met?"ok":"warn"}">${r.st.met ? "Goal hit" : c.cost ? `Owes ${money(oweFor(c, r.st.missedCats))} if it ends now` : "Clown if it ends now"}</span>
+    html += `<section><div class="sec-head"><h2>These two weeks</h2><span class="eyebrow">${fmtShort(cur.bs)}–${fmtShort(cur.be)}</span></div><div class="card">`;
+    html += rows.length ? rows.map(r => `<div class="mrow"><div><span class="who">${esc(nameOf(r.id))}</span> <span style="color:var(--muted);font-size:12.5px">· ${toward(r.st)} of ${r.st.goalTotal}${r.st.type === "pro" ? " · joined partway" : ""}</span></div>
+        <span class="badge ${r.st.met?"ok":"warn"}">${r.st.met ? "Goal hit" : c.cost ? `${money(oweFor(c, r.st.missedCats))} at stake` : "Not there yet"}</span>
         <div class="mbars">${AREAS.map(a => `<i style="--c:var(--${a.id})" title="${a.name}: ${r.st.c[a.id]} of ${r.st.targets[a.id]}"><b style="width:${r.st.targets[a.id] ? Math.min(1, r.st.c[a.id]/r.st.targets[a.id])*100 : 100}%"></b></i>`).join("")}</div></div>`).join("")
-      : `<p style="margin:0">Nobody is in this block yet.</p>`;
-    html += `</div><p style="font-size:12.5px;color:var(--muted);margin:8px 2px 0">Goal: any 4 categories at least 3 times and the 5th at least twice, 14 check-offs. Missers split their payment among everyone who hit. If everyone misses, no money moves.</p></section>`;
+      : `<p style="margin:0">Nobody is playing yet.</p>`;
+    html += `</div><p style="font-size:12.5px;color:var(--muted);margin:8px 2px 0">Goal: any 4 categories 3 times and the 5th twice. Extra check-offs in a category that's already full don't help. People who miss split their payment among everyone who hit. If everyone misses, no money moves.</p></section>`;
   }
   const done = M.blocks.slice().reverse();
   html += `<section><div class="sec-head"><h2>Pay-ups</h2><span class="eyebrow">Every 2 weeks</span></div>`;
   html += done.length ? done.map(b => `<div class="card" style="margin-bottom:8px"><div class="spread"><h3>${fmtShort(b.bs)} – ${fmtShort(b.be)}</h3><span class="badge ${b.ready?"muted":"warn"}">${b.ready ? "Settled" : "Waiting"}</span></div>
-      ${!b.ready ? `<p>${b.openCaps ? `${b.openCaps} capped check-off${b.openCaps===1?"":"s"} waiting on proof. ` : ""}${b.pendingPasses ? `${b.pendingPasses} pass vote${b.pendingPasses===1?"":"s"} still open. ` : ""}${!b.openCaps && !b.pendingPasses ? "Settles 24 hours after the block closes, once cap calls are done." : "Pay-ups wait for the results."}</p>`
+      ${!b.ready ? `<p>${b.openCaps ? `${b.openCaps} capped check-off${b.openCaps===1?"":"s"} waiting on proof. ` : ""}${b.pendingPasses ? `${b.pendingPasses} pass vote${b.pendingPasses===1?"":"s"} still open. ` : ""}${!b.openCaps && !b.pendingPasses ? "Settles 24 hours after the two weeks end, once cap calls are done." : "Pay-ups wait for the results."}</p>`
         : !b.missers.length ? `<p>Everyone hit their goal. Nobody pays.</p>` : b.everyoneMissed || !b.hitters.length ? `<p>Everyone missed, so no money moves and everyone gets clowned.</p>` : !b.cost.cost ? `<p>${esc(listAnd(b.missers.map(m => nameOf(m.id))))} missed. Clowning only, no money.</p>`
         : `<div class="ledger" style="margin-top:6px">${b.transfers.map(t => { const paid = isPaid(t); return `<div class="lrow"><span><span class="who">${esc(nameOf(t.from))}</span> ${t.from===S.me?"pay":"pays"} <span class="who">${esc(nameOf(t.to))}</span></span>
             <span class="row"><span class="money">${money(t.amount)}</span>${t.to === S.me ? `<button class="chipbtn" aria-pressed="${paid}" data-got="${esc(t.key)}" >${paid ? "Received ✓" : "Mark received"}</button>` : `<span class="badge ${paid?"ok":"muted"}">${paid?"Paid":"Not paid yet"}</span>`}</span></div>`; }).join("")}</div>`}
-    </div>`).join("") : `<div class="empty">No finished blocks yet.</div>`;
+    </div>`).join("") : `<div class="empty">Nothing to settle yet. The first results come after two weeks.</div>`;
   html += `<p style="font-size:12.5px;color:var(--muted);margin:8px 2px 0">The app keeps score. Pay over Venmo, and the person receiving marks it.</p></section>`;
   host.innerHTML = html;
   host.querySelectorAll("[data-got]").forEach(b => b.onclick = () => { const p = (S.paid[S.me] ||= {}); p.got ||= {}; if (p.got[b.dataset.got]) delete p.got[b.dataset.got]; else p.got[b.dataset.got] = true; savePaid(); renderAll(); });

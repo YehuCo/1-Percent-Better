@@ -73,7 +73,7 @@ const words = s => (s.trim().match(/\S+/g) || []).length;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 
-const money = n => "$" + (Math.round(n*100)/100).toLocaleString(undefined,{minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits:2});
+const money = n => "$" + (Math.round(n*100)/100).toLocaleString(undefined,{minimumFractionDigits: Math.round(n*100) % 100 ? 2 : 0, maximumFractionDigits:2});
 
 const listAnd = a => a.length <= 1 ? (a[0]||"") : a.slice(0,-1).join(", ") + " and " + a.at(-1);
 
@@ -234,7 +234,7 @@ function clownInfo(who){
   const reasons = [];
   if (jd < ymd(lastW)) { const w = weekStatus(who, lastW); if (w.req && w.missed) reasons.push({kind:"week", key: ymd(lastW), text:`missed the week of ${fmtShort(lastW)}`}); }
   const lastB = addDays(blockStart(new Date()), -14);
-  if (jd < ymd(addDays(lastB, 13))) { const b = blockStatus(who, lastB); if (b.req && b.missed && (b.type === "pro" || allMissed(lastB))) reasons.push({kind:"block", key: ymd(lastB), text:`missed the block ending ${fmtShort(addDays(lastB,13))}`}); }
+  if (jd < ymd(addDays(lastB, 13))) { const b = blockStatus(who, lastB); if (b.req && b.missed && (b.type === "pro" || allMissed(lastB))) reasons.push({kind:"block", key: ymd(lastB), text:`missed the two weeks ending ${fmtShort(addDays(lastB,13))}`}); }
   if (!reasons.length) return null;
   const cur = weekStatus(who, monday(new Date())); const curB = blockStatus(who, blockStart(new Date()));
   const redeemed = cur.req ? cur.met : curB.req ? curB.met : false;
