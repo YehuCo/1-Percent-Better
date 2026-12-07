@@ -17,12 +17,14 @@ window.applyTheme = function(t){
   m[0].content = t === "dark" ? "#101512" : "#F3F5F2"; m[1].content = t === "light" ? "#F3F5F2" : "#101512";
 };
 try { window.applyTheme(localStorage.getItem("opb.theme")); } catch (e) {}
+if (navigator.standalone === true || matchMedia("(display-mode: standalone)").matches) document.documentElement.classList.add("installed");
 </script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 </head>
 <body>
+<div class="top-strip" aria-hidden="true"></div>
 
 <div class="wrap">
   <div id="banner" class="banner" hidden></div>
