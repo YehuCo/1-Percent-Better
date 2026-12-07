@@ -11,6 +11,26 @@ export function slideIn(el, dir = 0, dist = 22){
   el.animate([{opacity: 0, transform: `translateX(${dir*dist}px)`}, {opacity: 1, transform: "none"}], {duration: 220, easing: EASE});
 }
 
+/* The keyboard covers the bottom of the screen without telling the page, so fit open sheets into what's left.
+   styles.css uses these while the "typing" class is on. */
+const vv = window.visualViewport, root = document.documentElement;
+function fit(){
+  if (vv.scale > 1.05) return;      // zoomed in, not a keyboard
+  const typing = root.clientHeight - vv.height > 120;
+  root.style.setProperty("--vh", `${Math.round(vv.height)}px`); root.style.setProperty("--vt", `${Math.round(vv.offsetTop)}px`);
+  root.classList.toggle("typing", typing);
+  if (typing) requestAnimationFrame(showField);
+}
+// Keep the field being typed in between the top of its sheet and the buttons.
+function showField(){
+  const f = document.activeElement, box = f?.closest?.(".sheet"); if (!box || f === box) return;
+  const r = f.getBoundingClientRect(), top = box.getBoundingClientRect().top + 36, acts = box.querySelector(".sheet-acts");
+  const floor = (acts ? acts.getBoundingClientRect().top : box.getBoundingClientRect().bottom) - 12;
+  if (r.bottom > floor) box.scrollTop += Math.min(r.bottom - floor, r.top - top); else if (r.top < top) box.scrollTop -= top - r.top;
+}
+if (vv) { vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); }
+document.addEventListener("focusin", () => { if (root.classList.contains("typing")) requestAnimationFrame(showField); });
+
 // Adds motion to a <dialog> without changing how the rest of the app opens and closes it.
 // hold() says when a stray pull or tap outside shouldn't close it, such as when something's typed in.
 export function makeSheet(d, {hold = () => false} = {}){
@@ -44,13 +64,17 @@ export function makeSheet(d, {hold = () => false} = {}){
   let from = null, pulling = false;
   box.addEventListener("touchstart", e => {
     pulling = false;
-    from = e.touches.length === 1 && box.scrollTop <= 0 && !e.target.closest("input,textarea,select") ? {x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp} : null;
+    // Only the top of a sheet that scrolls can start a pull. Anywhere else, an iPhone can take the first
+    // pixel of a normal scroll for a pull, and then refuse to scroll at all.
+    const scrolls = box.scrollHeight > box.clientHeight + 1, high = e.touches[0].clientY - box.getBoundingClientRect().top < 84;
+    from = e.touches.length === 1 && box.scrollTop <= 0 && (high || !scrolls) && !e.target.closest("input,textarea,select") ? {x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp} : null;
   }, {passive: true});
   box.addEventListener("touchmove", e => {
     if (!from || out) return;
     const y = e.touches[0].clientY - from.y, x = Math.abs(e.touches[0].clientX - from.x);
     if (!pulling) {
       if (y < 0 || x > 12 && x > y || hold()) { from = null; return; }
+      if (y === 0) return;
       if (e.cancelable) e.preventDefault();
       if (y < 8) return;
       pulling = true;

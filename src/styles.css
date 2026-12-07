@@ -456,7 +456,8 @@ button,label,summary,select{touch-action:manipulation}
 .seg button{min-height:40px}
 .settings-grid{align-items:start}
 .settings-grid select{height:46px}
-.sheet-acts{position:sticky;bottom:0;background:var(--surface);z-index:1;margin:0 0 calc(-18px - env(safe-area-inset-bottom,0px));padding:12px 0 calc(16px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
+.sheet:has(.sheet-acts){padding-bottom:0}
+.sheet-acts{position:sticky;bottom:0;background:var(--surface);z-index:1;margin:0;padding:12px 0 calc(16px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line)}
 .sheet-acts .btn:last-child{flex:1}
 .count{color:var(--muted)}
 .vote-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--muted)}
@@ -532,3 +533,9 @@ dialog.full .story{height:100%;min-height:0;border-radius:0;padding:env(safe-are
 .story .story-foot{color:inherit;opacity:.7;margin:0;padding:0 20px}
 .full .tapzones{inset:calc(env(safe-area-inset-top,0px) + 80px) 0 0;z-index:1}
 #wrapTitle:focus{outline:none}
+
+/* Keyboard open: sheets fit in the space above it, and scroll there */
+.typing dialog[open]:not(#lightbox,.full){top:var(--vt);bottom:auto;height:var(--vh)}
+.typing dialog>.sheet{max-height:calc(var(--vh) - 12px);min-height:0}
+.typing .sheet-acts{padding-bottom:10px}
+.typing .sheet:not(:has(.sheet-acts)){padding-bottom:18px}
