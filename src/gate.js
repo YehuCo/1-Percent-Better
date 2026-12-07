@@ -49,6 +49,7 @@ const SCREENS = {
     return `<h2>${code ? "You're invited" : "Welcome"}. First, add the app</h2><p class="gate-sub">1% Better lives on your home screen, like any other app. It takes about 20 seconds.</p>
       ${code && !sharesSignIn ? `<div class="invite gate-code"><div><span class="help">You'll need this code after you sign in</span><b class="num">${deps.esc(code)}</b></div><button class="btn ghost" id="gCopy">Copy</button></div>` : ""}
       ${st === "button" ? `<button class="btn gate-wide" id="gInstall">Add to home screen</button>` : `<ol class="steps">${stepsHTML(true)}</ol>`}
+      <p class="gate-have"><b>Already added it?</b> Open 1% Better from your home screen.</p>
       <button class="icon-btn" id="gSkip">Continue in the browser instead</button>`;
   },
   loading: () => `<p class="gate-sub">Loading…</p>`,

@@ -481,3 +481,4 @@ button,label,summary,select{touch-action:manipulation}
 .react{min-width:40px;padding:3px 7px}
 .gate-code{margin:0 0 20px}
 .gate-code .btn{padding:10px 16px;background:var(--surface)}
+.gate-have{margin:18px 0 4px;padding-top:16px;border-top:1px solid var(--line);font-size:14px}
