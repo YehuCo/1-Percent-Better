@@ -50,8 +50,9 @@ async function sendLink(email){
   await sendSignInLinkToEmail(auth, email, {url: location.origin + (savedCode() ? `/?join=${savedCode()}` : "/"), handleCodeInApp: true});
   ls.set(EMAIL_KEY, email);
 }
-async function finishLink(email){
-  await signInWithEmailLink(auth, email, location.href);
+async function finishLink(email, link = location.href){
+  if (!isSignInWithEmailLink(auth, link)) throw {code: "opb/not-a-link"};
+  await signInWithEmailLink(auth, email, link);
   ls.set(EMAIL_KEY, ""); history.replaceState(null, "", "/");
 }
 async function logOut(){
@@ -142,7 +143,7 @@ function watchGroup(uid){
     }, onErr));
   };
   // With no connection, fall back to what this phone already has.
-  const timer = setTimeout(() => { late = true; tryOpen(); }, 5000);
+  const timer = setTimeout(() => { late = true; tryOpen(); }, navigator.onLine ? 5000 : 300);
   subs.push(() => clearTimeout(timer));
 
   const perDay = (bucket, id) => snap => { raw[bucket][id] = {}; snap.docs.forEach(d => raw[bucket][id][d.id] = d.data()); rebuild(id); };

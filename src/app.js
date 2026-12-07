@@ -8,6 +8,7 @@ import "./styles.css";
 import { AREAS, AREA, actOf, labelOf, MIN_WORDS, MAX_GROUP, DAILY, ymd, parse, addDays, monday, blockStart, todayStr, daysBetween, fmtLong, fmtShort, fmtDow, fmtWhen, dayCloseTs, words, uid, money, listAnd, entriesOf, memberIds, isMember, others, key3, pickedIds, dayLocked, openDays, capInfo, passInfo, countsIn, weekStatus, blockStatus, costFor, costText, oweFor, clownInfo, weeksStreak, computeBlocks, isPaid } from "./rules.js";
 import { blank, mode, S, phase, isOwner, inviteCode, photosOn, connectUI, initStore, logOut, inviteLink, accountEmail, myLogs, myVotes, persistDay, saveProof, saveVotes, savePasses, savePaid, uploadPhoto, saveSettings, enterDemo, exitDemo } from "./store.js";
 import { renderGate, closeGate } from "./gate.js";
+import { initInstall, renderInstall, openInstall, canInstall } from "./install.js";
 
 /* ================= helpers ================= */
 
@@ -222,6 +223,7 @@ function moneyLine(st){
 let goalDefs = [];
 
 function renderToday(){
+  renderInstall(mode === "cloud");
   const now = new Date(); const ws = monday(now), bs = blockStart(now); const t = todayStr();
   const wst = weekStatus(S.me, ws), bst = blockStatus(S.me, bs);
   goalDefs = [];
@@ -423,10 +425,11 @@ function renderGroup(){
   html += `<section><div class="sec-head"><h2>Passes</h2><span class="eyebrow">Last 14 days</span></div>`;
   html += rest.length ? `<div class="entries">${rest.map(passCard).join("")}</div>` : `<div class="empty">${needVote.length ? "No other pass requests" : "No pass requests"} in the last two weeks.</div>`;
   html += `</section>`;
-  if (mode === "cloud") html += `<p class="gate-foot">Signed in as ${esc(accountEmail())} <button class="icon-btn" id="outBtn">Sign out</button></p>`;
+  if (mode === "cloud") html += `<p class="gate-foot">Signed in as ${esc(accountEmail())} <button class="icon-btn" id="outBtn">Sign out</button>${canInstall() ? `<button class="icon-btn" id="instBtn">Add to home screen</button>` : ""}</p>`;
   host.innerHTML = html;
   wire(host); wireSettings();
   const sb = $("shareBtn"); if (sb) sb.onclick = shareInvite;
+  const ib = $("instBtn"); if (ib) ib.onclick = openInstall;
   const ob = $("outBtn"); if (ob) ob.onclick = () => { ob.disabled = true; ob.textContent = "Signing out…"; logOut(); };
   const pb = $("passBtn"); if (pb) pb.onclick = openPass;
   host.querySelectorAll("[data-nudge]").forEach(b => b.onclick = () => { const v = myVotes(); v.nudge ||= {}; if (v.nudge[b.dataset.nudge]) return; v.nudge[b.dataset.nudge] = Date.now(); saveVotes(); renderAll(); toast("Nudge sent"); });
@@ -829,6 +832,7 @@ function makeDemo(){
 try { const v = localStorage.getItem("opb.trial.view"); if (v && VIEWS.includes(v)) view = v; } catch {}
 
 connectUI({toast, changed: queueRender});
+initInstall(queueRender);
 
 setView(view);
 

@@ -422,3 +422,12 @@ button,label,summary,select{touch-action:manipulation}
 
 /* Hidden means hidden, even on elements that set their own display. */
 [hidden]{display:none!important}
+
+/* install guide */
+.install-card{margin-bottom:14px}
+.install-card p{margin:4px 0 12px}
+.steps{list-style:none;counter-reset:s;margin:14px 0 18px;padding:0;display:grid;gap:14px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start}
+.steps li::before{content:counter(s);width:28px;height:28px;border-radius:50%;background:var(--sunk);display:grid;place-items:center;font-weight:700;font-size:14px}
+.steps li span{padding-top:3px}
+.inl{width:18px;height:18px;vertical-align:-3px}

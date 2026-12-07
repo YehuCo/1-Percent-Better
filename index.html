@@ -9,7 +9,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="1% Better">
 <title>1% Better</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 </head>
 <body>
 
@@ -26,6 +28,7 @@
   <main id="gate" class="gate"></main>
 
   <main id="view-today" class="view">
+    <div class="card install-card" id="installCard" hidden></div>
     <div class="nudges" id="nudges"></div>
     <section id="picksSec"></section>
     <section>
@@ -138,6 +141,7 @@
 
 <dialog id="catSheet" aria-labelledby="csTitle"><div class="sheet day-sheet" id="csBody"></div></dialog>
 <dialog id="daySheet" aria-labelledby="dsTitle"><div class="sheet day-sheet" id="dsBody"></div></dialog>
+<dialog id="installSheet" aria-labelledby="installTitle"><div class="sheet"><h2 id="installTitle">Add to your home screen</h2><ol class="steps" id="installSteps"></ol><button type="button" class="btn gate-wide" id="installClose">Got it</button></div></dialog>
 <dialog id="lightbox"><img id="lbImg" alt=""><div class="cap" id="lbCap"></div></dialog>
 <div class="toast" id="toast" hidden></div>
 

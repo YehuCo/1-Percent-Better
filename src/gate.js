@@ -3,6 +3,8 @@
 import { MAX_GROUP, blockStart, addDays, costFor, costText, fmtShort, setRulesState } from "./rules.js";
 import { S, phase, googleSignIn, sendLink, finishLink, logOut, savedCode, accountEmail, saveName, suggestedName, createGroup, findInvite, joinGroup } from "./store.js";
 
+import { isInstalled } from "./install.js";
+
 const $ = id => document.getElementById(id);
 let shown = "", sentTo = "", invite = null, tab = "", deps = {};
 
@@ -13,6 +15,7 @@ const ERRORS = {
   "auth/quota-exceeded": "Too many sign-in emails were sent today. Use Google, or try again tomorrow.",
   "auth/operation-not-allowed": "This way of signing in isn't turned on yet.",
   "auth/invalid-action-code": "That link has expired or was already used. Send a new one.",
+  "opb/not-a-link": "That isn't the sign-in link. Copy the whole link from the email.",
   "auth/network-request-failed": "No connection. Check your internet and try again.",
 };
 function fail(e){
@@ -40,7 +43,8 @@ function stakesOf(inv){
 
 const SCREENS = {
   loading: () => `<p class="gate-sub">Loading…</p>`,
-  signedout: () => sentTo ? `<h2>Check your email</h2><p class="gate-sub">We sent a sign-in link to <b>${deps.esc(sentTo)}</b>. Open it on this phone. It can land in spam.</p><button class="btn ghost" id="gBack">Use a different way</button>`
+  signedout: () => sentTo ? `<h2>Check your email</h2><p class="gate-sub">We sent a sign-in link to <b>${deps.esc(sentTo)}</b>. ${isInstalled() ? "Press and hold the link, copy it, and paste it here. Tapping it would sign in your browser instead of this app." : "Open it on this phone."} It can land in spam.</p>
+    ${isInstalled() ? `<form id="gPaste"><div class="field"><label for="gLink">Sign-in link</label><input id="gLink" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="Paste the link"></div><button class="btn gate-wide" type="submit">Sign in</button></form>` : ""}${err}<button class="btn ghost" id="gBack">Use a different way</button>`
     : `<h2>${savedCode() ? "You're invited" : "Get 1% better every day"}</h2>
     <p class="gate-sub">${savedCode() ? "Sign in to see the group and its stakes." : `Up to ${MAX_GROUP} friends, five categories, and real stakes.`}</p>
     <button class="btn gate-wide" id="gGoogle">Continue with Google</button>
@@ -65,6 +69,7 @@ const SCREENS = {
 function wire(){
   on("gGoogle", b => busy(b, "Opening Google…", googleSignIn));
   onForm("gEmail", b => busy(b, "Sending…", async () => { const a = $("gAddr").value.trim(); await sendLink(a); sentTo = a; draw(); }));
+  onForm("gPaste", b => busy(b, "Signing in…", () => finishLink(sentTo, $("gLink").value.trim())));
   on("gBack", () => { sentTo = ""; draw(); });
   on("gDemo", () => deps.startDemo());
   onForm("gConfirm", b => busy(b, "Signing in…", () => finishLink($("gAddr").value.trim())));
