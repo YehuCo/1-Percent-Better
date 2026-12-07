@@ -3,7 +3,7 @@
 import { MAX_GROUP, blockStart, addDays, costFor, costText, fmtShort, setRulesState } from "./rules.js";
 import { S, phase, googleSignIn, sendLink, finishLink, logOut, savedCode, accountEmail, saveName, suggestedName, createGroup, findInvite, joinGroup } from "./store.js";
 
-import { isInstalled } from "./install.js";
+import { isInstalled, installFirst, skipInstall, installState, sharesSignIn, stepsHTML, openInstall } from "./install.js";
 
 const $ = id => document.getElementById(id);
 let shown = "", sentTo = "", invite = null, tab = "", deps = {};
@@ -43,6 +43,14 @@ function stakesOf(inv){
 }
 
 const SCREENS = {
+  install: () => {
+    const st = installState(), code = savedCode();
+    if (st === "done") return `<h2>You're all set</h2><p class="gate-sub">Open <b>1% Better</b> from your home screen and sign in there. It can take a moment to appear.</p><button class="icon-btn" id="gSkip">Continue in the browser instead</button>`;
+    return `<h2>${code ? "You're invited" : "Welcome"}. First, add the app</h2><p class="gate-sub">1% Better lives on your home screen, like any other app. It takes about 20 seconds.</p>
+      ${code && !sharesSignIn ? `<div class="invite gate-code"><div><span class="help">You'll need this code after you sign in</span><b class="num">${deps.esc(code)}</b></div><button class="btn ghost" id="gCopy">Copy</button></div>` : ""}
+      ${st === "button" ? `<button class="btn gate-wide" id="gInstall">Add to home screen</button>` : `<ol class="steps">${stepsHTML(true)}</ol>`}
+      <button class="icon-btn" id="gSkip">Continue in the browser instead</button>`;
+  },
   loading: () => `<p class="gate-sub">Loading…</p>`,
   signedout: () => sentTo ? `<h2>Check your email</h2><p class="gate-sub">We sent a sign-in link to <b>${deps.esc(sentTo)}</b>. ${isInstalled() ? "Press and hold the link, copy it, and paste it here. Tapping it would sign in your browser instead of this app." : "Open it on this phone."} It can land in spam.</p>
     ${isInstalled() ? `<form id="gPaste"><div class="field"><label for="gLink">Sign-in link</label><input id="gLink" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="Paste the link"></div><button class="btn gate-wide" type="submit">Sign in</button></form>` : ""}${err}<button class="btn ghost" id="gBack">Use a different way</button>`
@@ -68,6 +76,9 @@ const SCREENS = {
 };
 
 function wire(){
+  on("gInstall", openInstall);
+  on("gSkip", () => { skipInstall(); renderGate(deps); });
+  on("gCopy", async b => { try { await navigator.clipboard.writeText(savedCode()); b.textContent = "Copied"; } catch { deps.toast("Write the code down instead."); } });
   on("gGoogle", b => busy(b, "Opening Google…", googleSignIn));
   onForm("gEmail", b => busy(b, "Sending…", async () => { const a = $("gAddr").value.trim(); await sendLink(a); sentTo = a; draw(); }));
   onForm("gPaste", b => busy(b, "Signing in…", () => finishLink(sentTo, $("gLink").value.trim())));
@@ -89,12 +100,14 @@ function wire(){
     deps.toast("Group created. Share the invite from the Group tab.");
   }));
 }
-function draw(){ shown = phase; $("gate").innerHTML = SCREENS[phase](); wire(); }
+const screen = () => phase === "signedout" && installFirst() ? "install" : phase;
+const step = () => screen() === "install" ? `install:${installState()}` : phase;
+function draw(){ shown = step(); $("gate").innerHTML = SCREENS[screen()](); wire(); scrollTo(0, 0); }
 
 // Only redraws when the step changes, so nothing you're typing is lost.
 export function renderGate(d){
   deps = d;
-  if (shown === phase) return;
+  if (shown === step()) return;
   if (phase === "nogroup") { tab = "join"; invite = null; }
   if (phase !== "signedout") sentTo = "";
   draw();

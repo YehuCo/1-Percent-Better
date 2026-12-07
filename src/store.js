@@ -91,7 +91,6 @@ async function initStore(){
   const q = new URLSearchParams(location.search);
   if (q.get("join")) ls.set(JOIN_KEY, cleanCode(q.get("join")));
   let fromLink = isSignInWithEmailLink(auth, location.href);
-  if (!fromLink && q.get("join")) history.replaceState(null, "", "/");
   if (fromLink && ls.get(EMAIL_KEY)) {
     try { await finishLink(ls.get(EMAIL_KEY)); }
     catch (e) { console.error(e); history.replaceState(null, "", "/"); ui.toast("That sign-in link has expired or was already used. Send a new one."); }
@@ -102,6 +101,7 @@ async function initStore(){
     // Opened the email link in a different browser than the one that asked for it.
     if (!user && fromLink && isSignInWithEmailLink(auth, location.href)) { phase = "confirm"; ui.changed(); return; }
     account = user;
+    if (user && location.search) history.replaceState(null, "", "/");
     if (user) watchAccount(user.uid);
     settle();
   });

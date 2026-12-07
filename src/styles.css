@@ -479,3 +479,5 @@ button,label,summary,select{touch-action:manipulation}
 .entry:not(:has(.acts)){grid-template-columns:4px 1fr}
 .social{gap:5px}
 .react{min-width:40px;padding:3px 7px}
+.gate-code{margin:0 0 20px}
+.gate-code .btn{padding:10px 16px;background:var(--surface)}
