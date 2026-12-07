@@ -1,0 +1,106 @@
+rules_version = '2';
+
+// Who can read and write what. The app enforces the same rules; these are the server's backstop.
+//
+// users/{uid}                          public profile (name, photo), anyone signed in can read
+// users/{uid}/private/{doc}            timezone and push tokens, only you
+// groups/{gid}                         name and owner, members only
+// groups/{gid}/settings/current        stakes history, only the creator writes
+// groups/{gid}/members/{uid}           the creator adds themself; everyone else joins through the invite function
+// groups/{gid}/logs/{uid}/days/{date}  your check-offs, only while that day is open
+// groups/{gid}/proofs/{uid}            your Cap proofs, any time (proof can be due after a day locks)
+// groups/{gid}/votes|passes|paid/{uid} your own votes, pass requests and payments received
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+    function group(gid) { return /databases/$(database)/documents/groups/$(gid); }
+    function isMember(gid) {
+      return signedIn() && exists(/databases/$(database)/documents/groups/$(gid)/members/$(request.auth.uid));
+    }
+    function isOwner(gid) { return signedIn() && get(group(gid)).data.ownerId == request.auth.uid; }
+    function shortText(s, max) { return s is string && s.size() >= 1 && s.size() <= max; }
+
+    // A day ("YYYY-MM-DD") can be written from its start until 24 hours after it ends, or until the
+    // week closes Sunday night if that's sooner. The server doesn't know each person's timezone, so it
+    // allows 14 hours either side, enough for every timezone on Earth. The app holds people to the exact time.
+    function dayOpen(date) {
+      let p = date.split('-');
+      let start = timestamp.date(int(p[0]), int(p[1]), int(p[2]));
+      let closeHours = (start.dayOfWeek() == 7 ? 24 : 48) + 14;
+      return date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.time > start - duration.value(14, 'h')
+        && request.time < start + duration.value(closeHours, 'h');
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['name', 'photoUrl', 'updatedAt'])
+        && shortText(request.resource.data.name, 40);
+      allow delete: if false;
+
+      match /private/{doc} {
+        allow read, write: if isSelf(uid);
+      }
+    }
+
+    match /groups/{gid} {
+      allow read: if isMember(gid) || (signedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name', 'ownerId', 'createdAt'])
+        && shortText(request.resource.data.name, 40);
+      allow update: if isOwner(gid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && shortText(request.resource.data.name, 40);
+      allow delete: if false;
+
+      match /settings/{doc} {
+        allow read: if isMember(gid);
+        allow write: if doc == 'current' && isOwner(gid)
+          && request.resource.data.keys().hasOnly(['name', 'history'])
+          && request.resource.data.history is list;
+      }
+
+      match /members/{uid} {
+        allow read: if isMember(gid);
+        // Only the creator, in the same batch that creates the group. Joining goes through the
+        // invite function, which also stops a 7th person joining.
+        allow create: if isSelf(uid)
+          && getAfter(group(gid)).data.ownerId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['joinedAt', 'joinDay']);
+        allow update, delete: if false;
+      }
+
+      match /logs/{uid}/days/{date} {
+        allow read: if isMember(gid);
+        allow create, update: if isSelf(uid) && isMember(gid) && dayOpen(date)
+          && request.resource.data.date == date
+          && request.resource.data.keys().hasOnly(['date', 'entries', 'picks', 'locked'])
+          && request.resource.data.entries is list
+          && request.resource.data.entries.size() <= 30;
+        allow delete: if isSelf(uid) && isMember(gid) && dayOpen(date);
+      }
+
+      match /proofs/{uid} {
+        allow read: if isMember(gid);
+        allow write: if isSelf(uid) && isMember(gid);
+      }
+      match /votes/{uid} {
+        allow read: if isMember(gid);
+        allow write: if isSelf(uid) && isMember(gid);
+      }
+      match /passes/{uid} {
+        allow read: if isMember(gid);
+        allow write: if isSelf(uid) && isMember(gid);
+      }
+      match /paid/{uid} {
+        allow read: if isMember(gid);
+        allow write: if isSelf(uid) && isMember(gid);
+      }
+    }
+  }
+}

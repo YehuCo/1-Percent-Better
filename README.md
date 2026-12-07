@@ -20,6 +20,10 @@ Then open http://localhost:5173. Use your browser's phone view, since the app is
 
 `npm test` runs the rules tests in `test/rules.test.js`. Run them after any change to `src/rules.js`, since pay-ups depend on those rules.
 
+`npm run test:security` checks `firestore.rules` and `storage.rules` against Firebase's local emulators. It needs Java, but no Firebase account. Run it after any change to either rules file.
+
+`npm run deploy` builds the app and publishes it, along with the database rules, to Firebase. It needs `npx firebase login` first.
+
 ## Code
 
 | File | What's in it |
@@ -29,5 +33,7 @@ Then open http://localhost:5173. Use your browser's phone view, since the app is
 | `src/rules.js` | The rules: dates, goals, the daily 2, Cap, passes, prorating and pay-ups. No page or storage code |
 | `src/store.js` | Loading and saving data. The only file that changes for Firebase |
 | `src/app.js` | Screens, sheets, the example group and startup |
+| `firestore.rules`, `storage.rules` | Who can read and write what, enforced by Firebase |
+| `firebase.json` | Hosting, rules and emulator settings |
 
 `docs/V1+YehudaOnePager.html` is the original single-file trial, kept for reference. Make changes in `src/` instead.

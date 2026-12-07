@@ -1,0 +1,23 @@
+rules_version = '2';
+
+// Photos for check-offs and Cap proof live at groups/{gid}/photos/{uid}/{file}.
+// Only group members can see them, and you can only upload images under 5 MB to your own folder.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isMember(gid) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/groups/$(gid)/members/$(request.auth.uid));
+    }
+
+    match /groups/{gid}/photos/{uid}/{file} {
+      allow read: if isMember(gid);
+      allow create: if isMember(gid)
+        && request.auth.uid == uid
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isMember(gid) && request.auth.uid == uid;
+      allow update: if false;
+    }
+  }
+}
